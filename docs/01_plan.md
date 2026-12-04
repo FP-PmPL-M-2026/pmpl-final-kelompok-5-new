@@ -28,7 +28,7 @@ Tahapan Waterfall:
 | Day | Step | Output |
 |---|---|---|
 | Day 1 (Jumat 4 Desember 2026) | Plan & Requirement | 01_plan.md & 02_requirement.md |
-|  |  |  |
+| Day 2 (Sabtu 5 Desember 2026)(Planned)  | Use Case & ERD | usecase.md,erd.md & use_case.jpg,erd.jpg |
 |  |  |  |
 |  |  |  |
 |  |  |  |
