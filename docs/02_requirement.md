@@ -16,7 +16,7 @@
 ## 2. Functional Requirements
 
 | No. | Requirements | Description | Status |
-|---|---|---|
+|---|---|---|---|
 | 1 | User Management |  |  |
 | 2 | Organization Management |  |  |
 | 3 | Event Management |  |  |
