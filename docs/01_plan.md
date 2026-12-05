@@ -27,8 +27,9 @@ Tahapan Waterfall:
 
 | Day | Step | Output |
 |---|---|---|
-| Day 1 (Jumat 4 Desember 2026) | Plan & Requirement | 01_plan.md & 02_requirement.md |
-| Day 2 (Sabtu 5 Desember 2026)  | Use Case,ERD & Flowchart | usecase.md,erd.md,flowchart.md & use_case.jpg,erd.png,flowchart.png |
+| Day 1 (Jumat 4 Desember 2026) (Finish) | Plan & Requirement | 01_plan.md & 02_requirement.md |
+| Day 2 (Sabtu 5 Desember 2026) (finish) | Use Case,ERD & Flowchart | usecase.md,erd.md,flowchart.md & use_case.jpg,erd.png,flowchart.png |
+| Day 2 (Sabtu 5 Desember 2026) (finish) | Setup Table Testing | 05_testing.md |
 | Day 3 (Minggu 6 Desember 2026) (Plan) | Design | 04_design.md |
 | Day 4 (Senin 7 Desember 2026) (Plan)  | Code & Testting  | Root Src & 05_testing.md |
 |  |  |  |
