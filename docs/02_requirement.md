@@ -4,11 +4,11 @@
 
 | No. | Requirements | Description | Status |
 |---|---|---|---|
-| 1 | Python CLI | Sebagai Bahasa Utama Yang DiPakai Untuk Final Projek Ini |  |
-| 2 | MySQL Database | Sebagai Database Untuk Menyimpan Data |  |
+| 1 | Python CLI | Sebagai Bahasa Utama Yang DiPakai Untuk Final Projek Ini | Done |
+| 2 | MySQL Database | Sebagai Database Untuk Menyimpan Data | Done |
 | 3 | Database Connectivity | Sebagai Tools Untuk Menghubungkan Python Dengan Database |  |
 | 4 | CRUD Operations | Sebagai Tools Untuk Melakukan Operasi Create, Read, Update, Delete Pada Database |  |
-| 5 | Input Validation | Sebagai Validasi Untuk Menghindari Kesalahan Saat Input Data |  |
+| 5 | Input Validation | Sebagai Validasi Untuk Menghindari Kesalahan Saat Input Data | |
 | 6 | Authentication | Memiliki Keamanan Untuk Verifikasi Login |  |
 | 7 | Role-Based Access Control | Memisah Hak Akses Sehingga Masing-Masing Role Mempunyai Hak Tertentu  |  |
 | 8 | Error Handling | Sebagai Tanda Apabila Terjadi Kesalahan |  |
@@ -25,6 +25,7 @@
 | 6 | Participant Management |  |  |
 | 7 | Event Categorization |  |  |
 | 8 | Event Status Management |  |  |
+| 9 | Authentication & Authorization |  |  |
 
 ## 3. Non-Functional Requirements
 
@@ -42,9 +43,9 @@
 
 | Layer | Technology | Description | Status |
 |---|---|---|---|
-| Programming Language |  |  |  |
-| Runtime Environment |  |  |  |
-| Database |  |  |  |
+| Programming Language | Python 3.14.7 | Sebagai Bahasa Utama Yang DiPakai Untuk Final Projek Ini | Done |
+| Runtime Environment | python-dotenv | Untuk Mengelola Environment Variables | Done |
+| Database | MySQL 8.4 | Sebagai Database Untuk Menyimpan Data | Done |
 | Database Connector |  |  |  |
 | Password Hashing |  |  |  |
 | Input Validation |  |  |  |
@@ -53,26 +54,26 @@
 
 | No. | Tools | Purpose | Status |
 |---|---|---|---|
-| 1 | Mysql | Untuk Mengelola Database |  |
-| 2 | Python | Bahasa Utama Yang Digunakan Untuk Aplikasi CLI ini |  |
-| 3 | PhpMyAdmin | Tools Untuk Mengelola Database Yang Digunakan Pada Aplikasi CLI Ini |  |
+| 1 | Mysql | Untuk Mengelola Database |Done |
+| 2 | Python | Bahasa Utama Yang Digunakan Untuk Aplikasi CLI ini |Done |
+| 3 | PhpMyAdmin | Tools Untuk Mengelola Database Yang Digunakan Pada Aplikasi CLI Ini |Done |
 
 ## 6. Database Requirements
 
 | No. | Requirements | Description | Status |
 |---|---|---|---|
-| 1 | Database Design |  |  |
-| 2 | Entity Relationship Diagram (ERD) |  |  |
-| 3 | Primary Key |  |  |
-| 4 | Foreign Key |  |  |
-| 5 | Database Normalization |  |  |
-| 6 | Data Constraints |  |  |
+| 1 | Database Design |  | Done |
+| 2 | Entity Relationship Diagram (ERD) |  | Done |
+| 3 | Primary Key |  | Done |
+| 4 | Foreign Key |  | Done |
+| 5 | Database Normalization |  | Done |
+| 6 | Data Constraints |  | Done |
 | 7 | Transaction Management |  |  |
 
 ## 7. Project Environment
 
 | No. | Requirements | Description | Status |
 |---|---|---|---|
-| 1 | Operating System | MacOS 27.0.1 |  |
-| 2 | Python Version | Python 3.14.7 |  |
-| 3 | MySQL Version | MySQL 8.4 |  |
+| 1 | Operating System | MacOS 27.0.1 | Done |
+| 2 | Python Version | Python 3.14.7 | Done |
+| 3 | MySQL Version | MySQL 8.4 | Done |
