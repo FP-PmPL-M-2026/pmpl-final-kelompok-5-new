@@ -6,25 +6,25 @@
 |---|---|---|---|
 | 1 | Python CLI | Sebagai Bahasa Utama Yang DiPakai Untuk Final Projek Ini | Done |
 | 2 | MySQL Database | Sebagai Database Untuk Menyimpan Data | Done |
-| 3 | Database Connectivity | Sebagai Tools Untuk Menghubungkan Python Dengan Database |  |
-| 4 | CRUD Operations | Sebagai Tools Untuk Melakukan Operasi Create, Read, Update, Delete Pada Database |  |
-| 5 | Input Validation | Sebagai Validasi Untuk Menghindari Kesalahan Saat Input Data | |
-| 6 | Authentication | Memiliki Keamanan Untuk Verifikasi Login |  |
-| 7 | Role-Based Access Control | Memisah Hak Akses Sehingga Masing-Masing Role Mempunyai Hak Tertentu  |  |
-| 8 | Error Handling | Sebagai Tanda Apabila Terjadi Kesalahan |  |
+| 3 | Database Connectivity | Sebagai Tools Untuk Menghubungkan Python Dengan Database | Done |
+| 4 | CRUD Operations | Sebagai Tools Untuk Melakukan Operasi Create, Read, Update, Delete Pada Database | Done |
+| 5 | Input Validation | Sebagai Validasi Untuk Menghindari Kesalahan Saat Input Data | Done |
+| 6 | Authentication | Memiliki Keamanan Untuk Verifikasi Login | Done |
+| 7 | Role-Based Access Control | Memisah Hak Akses Sehingga Masing-Masing Role Mempunyai Hak Tertentu  | Done |
+| 8 | Error Handling | Sebagai Tanda Apabila Terjadi Kesalahan | Done |
 
 ## 2. Functional Requirements
 
 | No. | Requirements | Description | Status |
 |---|---|---|---|
-| 1 | User Management |  |  |
-| 2 | Organization Management |  |  |
-| 3 | Event Management |  |  |
-| 4 | Event Discovery |  |  |
+| 1 | User Management |  | Done |
+| 2 | Organization Management |  | Done |
+| 3 | Event Management |  | Done |
+| 4 | Event Discovery |  | Done |
 | 5 | Event Registration |  |  |
 | 6 | Participant Management |  |  |
-| 7 | Event Categorization |  |  |
-| 8 | Event Status Management |  |  |
+| 7 | Event Categorization |  | Done |
+| 8 | Event Status Management |  | Done |
 | 9 | Authentication & Authorization |  |  |
 
 ## 3. Non-Functional Requirements
@@ -46,9 +46,9 @@
 | Programming Language | Python 3.14.7 | Sebagai Bahasa Utama Yang DiPakai Untuk Final Projek Ini | Done |
 | Runtime Environment | python-dotenv | Untuk Mengelola Environment Variables | Done |
 | Database | MySQL 8.4 | Sebagai Database Untuk Menyimpan Data | Done |
-| Database Connector |  |  |  |
-| Password Hashing |  |  |  |
-| Input Validation |  |  |  |
+| Database Connector | PyMySQL | Untuk Menghubungkan Python Dengan Database | Done |
+| Password Hashing | bcrypt | Untuk Mengamankan Password Pengguna | Done  |
+| Input Validation | Bawaan Python | Untuk Melakukan Validasi Input Data | Done |
 
 ## 5. Development Tools
 
