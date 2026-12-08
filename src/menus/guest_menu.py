@@ -9,6 +9,7 @@ from src.database.connection import (
     ValidationError,
 )
 from src.menus.admin_menu import run_admin_dashboard
+from src.menus.student_menu import run_student_dashboard
 from src.services import (
     auth_service,
     category_service,
@@ -30,6 +31,14 @@ from src.utils.ui import (
     prompt_input,
     prompt_menu,
     prompt_password,
+)
+from src.utils.validators import (
+    validate_email,
+    validate_id_in_choices,
+    validate_password,
+    validate_positive_int,
+    validate_student_id,
+    validate_text,
 )
 
 
@@ -103,11 +112,11 @@ def _prompt_optional_event_detail(events: list[dict]) -> None:
         return
 
     try:
-        event = event_service.get_event_detail(choice, only_approved=True)
+        event_id = validate_positive_int(choice, "Event ID")
+        event = event_service.get_event_detail(event_id, only_approved=True)
         display_event_detail_card(event)
         print_info(
-            "Untuk mendaftar ke event ini, silakan Register / Login sebagai Student "
-            "(fitur dashboard Student akan tersedia pada tahap berikutnya)."
+            "Untuk mendaftar ke event ini, silakan Login atau Register sebagai Student."
         )
     except (ValidationError, NotFoundError, DatabaseError) as exc:
         print_error(str(exc))
@@ -149,7 +158,11 @@ def _handle_search_events() -> None:
             if not categories:
                 pause()
                 return
-            category_id = prompt_input("Masukkan ID Kategori")
+            category_id = validate_id_in_choices(
+                prompt_input("Masukkan ID Kategori"),
+                "Category ID",
+                {c["id"] for c in categories},
+            )
             events = event_service.list_events(
                 only_approved=True, category_id=category_id
             )
@@ -162,7 +175,11 @@ def _handle_search_events() -> None:
             if not orgs:
                 pause()
                 return
-            org_id = prompt_input("Masukkan ID Organisasi")
+            org_id = validate_id_in_choices(
+                prompt_input("Masukkan ID Organisasi"),
+                "Organization ID",
+                {o["id"] for o in orgs},
+            )
             events = event_service.list_events(
                 only_approved=True, organization_id=org_id
             )
@@ -185,7 +202,8 @@ def _handle_event_detail() -> None:
         return
 
     try:
-        event = event_service.get_event_detail(event_id, only_approved=True)
+        validated_id = validate_positive_int(event_id, "Event ID")
+        event = event_service.get_event_detail(validated_id, only_approved=True)
         display_event_detail_card(event)
         print_info(
             "Ingin mendaftar? Silakan buat akun melalui menu Register terlebih dahulu."
@@ -222,12 +240,7 @@ def _handle_login() -> None:
     if role_lower == "admin":
         run_admin_dashboard(user)
     elif role_lower == "student":
-        print_warning(
-            "Role Student sudah terdaftar dan login berhasil, namun menu "
-            "Dashboard Student sedang dalam tahap pengembangan berikutnya."
-        )
-        print_info("Anda otomatis kembali ke menu utama.")
-        pause()
+        run_student_dashboard(user)
     else:
         print_warning(f"Role '{user['role_name']}' belum memiliki menu yang tersedia.")
         pause()
@@ -237,15 +250,23 @@ def _handle_register() -> None:
     print_header("REGISTRASI AKUN MAHASISWA")
     print("Masukkan data akun baru (ketik '0' pada Nama untuk batal).\n")
 
-    name = input("Nama Lengkap        : ").strip()
-    if name == "0":
-        return
-    email = input("Email               : ").strip()
-    student_id = input("NIM (Student ID)    : ").strip()
-    password = prompt_password("Password (min 6)    ")
-    confirm_password = prompt_password("Konfirmasi Password ")
-
     try:
+        raw_name = input("Nama Lengkap        : ").strip()
+        if raw_name == "0":
+            return
+        name = validate_text(raw_name, "Nama lengkap", min_len=2, max_len=100)
+
+        email = validate_email(input("Email               : ").strip(), required=True)
+        student_id = validate_student_id(
+            input("NIM (Student ID)    : ").strip(), required=True
+        )
+        password = validate_password(
+            prompt_password("Password (min 6)    "), min_len=6
+        )
+        confirm_password = prompt_password("Konfirmasi Password ")
+        if password != confirm_password:
+            raise ValidationError("Konfirmasi password tidak cocok.")
+
         created = auth_service.register_student(
             name=name,
             email=email,

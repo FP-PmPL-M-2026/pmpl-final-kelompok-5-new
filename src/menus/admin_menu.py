@@ -31,7 +31,22 @@ from src.utils.ui import (
     prompt_menu,
     prompt_password,
 )
-from src.utils.validators import VALID_EVENT_STATUSES, VALID_REGISTRATION_STATUSES
+from src.utils.validators import (
+    MAX_UNSIGNED_INT,
+    VALID_EVENT_STATUSES,
+    VALID_REGISTRATION_STATUSES,
+    validate_datetime,
+    validate_email,
+    validate_event_schedule,
+    validate_event_status,
+    validate_id_in_choices,
+    validate_password,
+    validate_phone,
+    validate_positive_int,
+    validate_registration_status,
+    validate_student_id,
+    validate_text,
+)
 
 
 # =====================================================================
@@ -77,25 +92,48 @@ def _manage_users_menu(admin_user: dict) -> None:
             elif choice == "3":
                 print_subheader("Tambah User Baru")
                 roles = user_service.list_roles()
+                if not roles:
+                    raise NotFoundError("Belum ada data role di database.")
                 print_table(
                     ["ID", "Role", "Deskripsi"],
                     [[r["id"], r["name"], r["description"]] for r in roles],
                     max_col_width=45,
                 )
-                role_id = prompt_input("Pilih Role ID")
-                name = prompt_input("Nama Lengkap")
-                email = prompt_input("Email")
-                student_id = prompt_input(
-                    "NIM / Student ID (kosongkan jika Admin)",
-                    allow_empty=True,
+                role_map = {r["id"]: r["name"] for r in roles}
+                role_id = validate_id_in_choices(
+                    prompt_input("Pilih Role ID"),
+                    "Role ID",
+                    role_map.keys(),
                 )
-                password = prompt_password("Password (min 6 karakter)")
+                is_student = role_map[role_id].lower() == "student"
+
+                name = validate_text(
+                    prompt_input("Nama Lengkap"),
+                    "Nama lengkap",
+                    min_len=2,
+                    max_len=100,
+                )
+                email = validate_email(prompt_input("Email"), required=True)
+                nim_prompt = (
+                    "NIM / Student ID (wajib untuk Student)"
+                    if is_student
+                    else "NIM / Student ID (kosongkan jika Admin)"
+                )
+                student_id = validate_student_id(
+                    prompt_input(nim_prompt, allow_empty=not is_student),
+                    required=is_student,
+                )
+                password = validate_password(
+                    prompt_password("Password (min 6 karakter)"),
+                    min_len=6,
+                )
+
                 created = user_service.create_user(
                     name=name,
                     email=email,
                     password=password,
                     role_id=role_id,
-                    student_id=student_id or None,
+                    student_id=student_id,
                 )
                 print_success(
                     f"User '{created['name']}' (ID: {created['id']}, Role: {created['role_name']}) berhasil dibuat."
@@ -107,9 +145,10 @@ def _manage_users_menu(admin_user: dict) -> None:
                 if not users:
                     pause()
                     continue
-                user_id = prompt_input("Masukkan User ID yang akan diedit (0 batal)")
-                if user_id == "0":
+                raw_user_id = prompt_input("Masukkan User ID yang akan diedit (0 batal)")
+                if raw_user_id == "0":
                     continue
+                user_id = validate_positive_int(raw_user_id, "User ID")
                 existing = user_service.get_user_by_id(user_id)
 
                 roles = user_service.list_roles()
@@ -117,26 +156,49 @@ def _manage_users_menu(admin_user: dict) -> None:
                     ["ID", "Role"],
                     [[r["id"], r["name"]] for r in roles],
                 )
+                role_map = {r["id"]: r["name"] for r in roles}
                 print_info("Tekan Enter untuk mempertahankan nilai saat ini.")
-                role_id = prompt_input("Role ID", default=str(existing["role_id"]))
-                name = prompt_input("Nama Lengkap", default=existing["name"])
-                email = prompt_input("Email", default=existing["email"])
-                student_id = prompt_input(
+
+                role_id = validate_id_in_choices(
+                    prompt_input("Role ID", default=str(existing["role_id"])),
+                    "Role ID",
+                    role_map.keys(),
+                )
+                is_student = role_map[role_id].lower() == "student"
+
+                name = validate_text(
+                    prompt_input("Nama Lengkap", default=existing["name"]),
+                    "Nama lengkap",
+                    min_len=2,
+                    max_len=100,
+                )
+                email = validate_email(
+                    prompt_input("Email", default=existing["email"]),
+                    required=True,
+                )
+                raw_student_id = prompt_input(
                     "NIM / Student ID (ketik '-' untuk mengosongkan)",
                     default=existing["student_id"] or "",
                     allow_empty=True,
                 )
-                if student_id == "-":
-                    student_id = ""
-                new_pw = input("Password baru (kosongkan jika tidak diubah): ").strip()
+                if raw_student_id == "-":
+                    raw_student_id = ""
+                student_id = validate_student_id(raw_student_id, required=is_student)
+
+                raw_new_pw = input(
+                    "Password baru (kosongkan jika tidak diubah): "
+                ).strip()
+                new_pw = (
+                    validate_password(raw_new_pw, min_len=6) if raw_new_pw else None
+                )
 
                 updated = user_service.update_user(
                     user_id=existing["id"],
                     name=name,
                     email=email,
                     role_id=role_id,
-                    student_id=student_id or None,
-                    new_password=new_pw or None,
+                    student_id=student_id,
+                    new_password=new_pw,
                 )
                 print_success(f"User '{updated['name']}' berhasil diperbarui.")
                 pause()
@@ -146,9 +208,14 @@ def _manage_users_menu(admin_user: dict) -> None:
                 if not users:
                     pause()
                     continue
-                user_id = prompt_input("Masukkan User ID yang akan dihapus (0 batal)")
-                if user_id == "0":
+                raw_user_id = prompt_input("Masukkan User ID yang akan dihapus (0 batal)")
+                if raw_user_id == "0":
                     continue
+                user_id = validate_positive_int(raw_user_id, "User ID")
+                if user_id == admin_user["id"]:
+                    raise ValidationError(
+                        "Anda tidak dapat menghapus akun yang sedang login."
+                    )
                 target = user_service.get_user_by_id(user_id)
                 if confirm_action(
                     f"Yakin ingin menghapus user '{target['name']}' ({target['email']})?"
@@ -201,10 +268,26 @@ def _manage_organizations_menu() -> None:
                 pause()
             elif choice == "2":
                 print_subheader("Tambah Organisasi Baru")
-                name = prompt_input("Nama Organisasi / UKM / Himpunan")
-                description = prompt_input("Deskripsi (opsional)", allow_empty=True)
-                email = prompt_input("Email Kontak (opsional)", allow_empty=True)
-                phone = prompt_input("No. Telepon Kontak (opsional)", allow_empty=True)
+                name = validate_text(
+                    prompt_input("Nama Organisasi / UKM / Himpunan"),
+                    "Nama organisasi",
+                    min_len=2,
+                    max_len=150,
+                )
+                description = validate_text(
+                    prompt_input("Deskripsi (opsional)", allow_empty=True),
+                    "Deskripsi",
+                    max_len=2000,
+                    required=False,
+                )
+                email = validate_email(
+                    prompt_input("Email Kontak (opsional)", allow_empty=True),
+                    required=False,
+                )
+                phone = validate_phone(
+                    prompt_input("No. Telepon Kontak (opsional)", allow_empty=True),
+                    required=False,
+                )
                 created = organization_service.create_organization(
                     name=name,
                     description=description,
@@ -221,26 +304,47 @@ def _manage_organizations_menu() -> None:
                 if not orgs:
                     pause()
                     continue
-                org_id = prompt_input("Masukkan ID Organisasi yang akan diedit (0 batal)")
-                if org_id == "0":
+                raw_org_id = prompt_input(
+                    "Masukkan ID Organisasi yang akan diedit (0 batal)"
+                )
+                if raw_org_id == "0":
                     continue
+                org_id = validate_positive_int(
+                    raw_org_id, "Organization ID", max_value=MAX_UNSIGNED_INT
+                )
                 existing = organization_service.get_organization_by_id(org_id)
                 print_info("Tekan Enter untuk mempertahankan nilai saat ini.")
-                name = prompt_input("Nama Organisasi", default=existing["name"])
-                description = prompt_input(
+                name = validate_text(
+                    prompt_input("Nama Organisasi", default=existing["name"]),
+                    "Nama organisasi",
+                    min_len=2,
+                    max_len=150,
+                )
+                description = validate_text(
+                    prompt_input(
+                        "Deskripsi",
+                        default=existing["description"] or "",
+                        allow_empty=True,
+                    ),
                     "Deskripsi",
-                    default=existing["description"] or "",
-                    allow_empty=True,
+                    max_len=2000,
+                    required=False,
                 )
-                email = prompt_input(
-                    "Email Kontak",
-                    default=existing["contact_email"] or "",
-                    allow_empty=True,
+                email = validate_email(
+                    prompt_input(
+                        "Email Kontak",
+                        default=existing["contact_email"] or "",
+                        allow_empty=True,
+                    ),
+                    required=False,
                 )
-                phone = prompt_input(
-                    "No. Telepon Kontak",
-                    default=existing["contact_phone"] or "",
-                    allow_empty=True,
+                phone = validate_phone(
+                    prompt_input(
+                        "No. Telepon Kontak",
+                        default=existing["contact_phone"] or "",
+                        allow_empty=True,
+                    ),
+                    required=False,
                 )
                 updated = organization_service.update_organization(
                     org_id=existing["id"],
@@ -257,11 +361,18 @@ def _manage_organizations_menu() -> None:
                 if not orgs:
                     pause()
                     continue
-                org_id = prompt_input("Masukkan ID Organisasi yang akan dihapus (0 batal)")
-                if org_id == "0":
+                raw_org_id = prompt_input(
+                    "Masukkan ID Organisasi yang akan dihapus (0 batal)"
+                )
+                if raw_org_id == "0":
                     continue
+                org_id = validate_positive_int(
+                    raw_org_id, "Organization ID", max_value=MAX_UNSIGNED_INT
+                )
                 target = organization_service.get_organization_by_id(org_id)
-                if confirm_action(f"Yakin ingin menghapus organisasi '{target['name']}'?"):
+                if confirm_action(
+                    f"Yakin ingin menghapus organisasi '{target['name']}'?"
+                ):
                     organization_service.delete_organization(target["id"])
                     print_success("Organisasi berhasil dihapus.")
                 pause()
@@ -301,8 +412,18 @@ def _manage_categories_menu() -> None:
                 pause()
             elif choice == "2":
                 print_subheader("Tambah Kategori Baru")
-                name = prompt_input("Nama Kategori (contoh: Seminar, Workshop, Lomba)")
-                description = prompt_input("Deskripsi (opsional)", allow_empty=True)
+                name = validate_text(
+                    prompt_input("Nama Kategori (contoh: Seminar, Workshop, Lomba)"),
+                    "Nama kategori",
+                    min_len=2,
+                    max_len=100,
+                )
+                description = validate_text(
+                    prompt_input("Deskripsi (opsional)", allow_empty=True),
+                    "Deskripsi",
+                    max_len=1000,
+                    required=False,
+                )
                 created = category_service.create_category(
                     name=name, description=description
                 )
@@ -316,16 +437,31 @@ def _manage_categories_menu() -> None:
                 if not categories:
                     pause()
                     continue
-                cat_id = prompt_input("Masukkan ID Kategori yang akan diedit (0 batal)")
-                if cat_id == "0":
+                raw_cat_id = prompt_input(
+                    "Masukkan ID Kategori yang akan diedit (0 batal)"
+                )
+                if raw_cat_id == "0":
                     continue
+                cat_id = validate_positive_int(
+                    raw_cat_id, "Category ID", max_value=MAX_UNSIGNED_INT
+                )
                 existing = category_service.get_category_by_id(cat_id)
                 print_info("Tekan Enter untuk mempertahankan nilai saat ini.")
-                name = prompt_input("Nama Kategori", default=existing["name"])
-                description = prompt_input(
+                name = validate_text(
+                    prompt_input("Nama Kategori", default=existing["name"]),
+                    "Nama kategori",
+                    min_len=2,
+                    max_len=100,
+                )
+                description = validate_text(
+                    prompt_input(
+                        "Deskripsi",
+                        default=existing["description"] or "",
+                        allow_empty=True,
+                    ),
                     "Deskripsi",
-                    default=existing["description"] or "",
-                    allow_empty=True,
+                    max_len=1000,
+                    required=False,
                 )
                 updated = category_service.update_category(
                     category_id=existing["id"],
@@ -340,11 +476,18 @@ def _manage_categories_menu() -> None:
                 if not categories:
                     pause()
                     continue
-                cat_id = prompt_input("Masukkan ID Kategori yang akan dihapus (0 batal)")
-                if cat_id == "0":
+                raw_cat_id = prompt_input(
+                    "Masukkan ID Kategori yang akan dihapus (0 batal)"
+                )
+                if raw_cat_id == "0":
                     continue
+                cat_id = validate_positive_int(
+                    raw_cat_id, "Category ID", max_value=MAX_UNSIGNED_INT
+                )
                 target = category_service.get_category_by_id(cat_id)
-                if confirm_action(f"Yakin ingin menghapus kategori '{target['name']}'?"):
+                if confirm_action(
+                    f"Yakin ingin menghapus kategori '{target['name']}'?"
+                ):
                     category_service.delete_category(target["id"])
                     print_success("Kategori berhasil dihapus.")
                 pause()
@@ -404,20 +547,51 @@ def _create_event_flow(admin_user: dict) -> None:
 
     print("\nDaftar Organisasi:")
     _render_organizations_table(orgs)
-    org_id = prompt_input("Pilih Organization ID")
+    org_id = validate_id_in_choices(
+        prompt_input("Pilih Organization ID"),
+        "Organization ID",
+        {o["id"] for o in orgs},
+    )
 
     print("\nDaftar Kategori:")
     _render_categories_table(categories)
-    category_id = prompt_input("Pilih Category ID")
+    category_id = validate_id_in_choices(
+        prompt_input("Pilih Category ID"),
+        "Category ID",
+        {c["id"] for c in categories},
+    )
 
-    title = prompt_input("Judul Event")
-    description = prompt_input("Deskripsi Event (opsional)", allow_empty=True)
-    location = prompt_input("Lokasi Event")
+    title = validate_text(
+        prompt_input("Judul Event"), "Judul event", min_len=3, max_len=200
+    )
+    description = validate_text(
+        prompt_input("Deskripsi Event (opsional)", allow_empty=True),
+        "Deskripsi event",
+        max_len=5000,
+        required=False,
+    )
+    location = validate_text(
+        prompt_input("Lokasi Event"), "Lokasi event", min_len=2, max_len=255
+    )
+
     print_info("Format tanggal & waktu: YYYY-MM-DD HH:MM (contoh: 2026-12-20 09:00)")
-    start_date = prompt_input("Tanggal & Jam Mulai")
-    end_date = prompt_input("Tanggal & Jam Selesai")
-    deadline = prompt_input("Batas Pendaftaran")
-    quota = prompt_input("Kuota Peserta")
+    parsed_start = validate_datetime(
+        prompt_input("Tanggal & Jam Mulai"), "Tanggal mulai"
+    )
+    parsed_end = validate_datetime(
+        prompt_input("Tanggal & Jam Selesai"), "Tanggal selesai"
+    )
+    if parsed_end <= parsed_start:
+        raise ValidationError("Waktu selesai event harus setelah waktu mulai event.")
+
+    parsed_deadline = validate_datetime(
+        prompt_input("Batas Pendaftaran"), "Batas pendaftaran"
+    )
+    validate_event_schedule(parsed_start, parsed_end, parsed_deadline)
+
+    quota = validate_positive_int(
+        prompt_input("Kuota Peserta"), "Kuota", max_value=MAX_UNSIGNED_INT
+    )
 
     approve_now = confirm_action(
         "Langsung verifikasi & publikasikan event ini sekarang? (n = simpan sebagai Pending)"
@@ -430,9 +604,9 @@ def _create_event_flow(admin_user: dict) -> None:
         title=title,
         description=description,
         location=location,
-        start_date=start_date,
-        end_date=end_date,
-        registration_deadline=deadline,
+        start_date=parsed_start,
+        end_date=parsed_end,
+        registration_deadline=parsed_deadline,
         quota=quota,
         approve_immediately=approve_now,
     )
@@ -449,10 +623,10 @@ def _edit_event_flow(admin_user: dict) -> None:
         pause()
         return
 
-    event_id = prompt_input("Masukkan Event ID yang akan diedit (0 batal)")
-    if event_id == "0":
+    raw_event_id = prompt_input("Masukkan Event ID yang akan diedit (0 batal)")
+    if raw_event_id == "0":
         return
-
+    event_id = validate_positive_int(raw_event_id, "Event ID")
     existing = event_service.get_event_detail(event_id, only_approved=False)
     _display_admin_event_detail(existing)
 
@@ -462,34 +636,82 @@ def _edit_event_flow(admin_user: dict) -> None:
 
     print("\nOrganisasi tersedia:")
     _render_organizations_table(orgs)
-    org_id = prompt_input("Organization ID", default=str(existing["organization_id"]))
+    org_id = validate_id_in_choices(
+        prompt_input("Organization ID", default=str(existing["organization_id"])),
+        "Organization ID",
+        {o["id"] for o in orgs},
+    )
 
     print("\nKategori tersedia:")
     _render_categories_table(categories)
-    category_id = prompt_input("Category ID", default=str(existing["category_id"]))
+    category_id = validate_id_in_choices(
+        prompt_input("Category ID", default=str(existing["category_id"])),
+        "Category ID",
+        {c["id"] for c in categories},
+    )
 
-    title = prompt_input("Judul Event", default=existing["title"])
-    description = prompt_input(
-        "Deskripsi Event",
-        default=existing["description"] or "",
-        allow_empty=True,
+    title = validate_text(
+        prompt_input("Judul Event", default=existing["title"]),
+        "Judul event",
+        min_len=3,
+        max_len=200,
     )
-    location = prompt_input("Lokasi Event", default=existing["location"])
-    start_date = prompt_input(
-        "Tanggal & Jam Mulai (YYYY-MM-DD HH:MM)",
-        default=format_datetime(existing["start_date"]),
+    description = validate_text(
+        prompt_input(
+            "Deskripsi Event",
+            default=existing["description"] or "",
+            allow_empty=True,
+        ),
+        "Deskripsi event",
+        max_len=5000,
+        required=False,
     )
-    end_date = prompt_input(
-        "Tanggal & Jam Selesai (YYYY-MM-DD HH:MM)",
-        default=format_datetime(existing["end_date"]),
+    location = validate_text(
+        prompt_input("Lokasi Event", default=existing["location"]),
+        "Lokasi event",
+        min_len=2,
+        max_len=255,
     )
-    deadline = prompt_input(
-        "Batas Pendaftaran (YYYY-MM-DD HH:MM)",
-        default=format_datetime(existing["registration_deadline"]),
+    parsed_start = validate_datetime(
+        prompt_input(
+            "Tanggal & Jam Mulai (YYYY-MM-DD HH:MM)",
+            default=format_datetime(existing["start_date"]),
+        ),
+        "Tanggal mulai",
     )
-    quota = prompt_input("Kuota Peserta", default=str(existing["quota"]))
+    parsed_end = validate_datetime(
+        prompt_input(
+            "Tanggal & Jam Selesai (YYYY-MM-DD HH:MM)",
+            default=format_datetime(existing["end_date"]),
+        ),
+        "Tanggal selesai",
+    )
+    if parsed_end <= parsed_start:
+        raise ValidationError("Waktu selesai event harus setelah waktu mulai event.")
+
+    parsed_deadline = validate_datetime(
+        prompt_input(
+            "Batas Pendaftaran (YYYY-MM-DD HH:MM)",
+            default=format_datetime(existing["registration_deadline"]),
+        ),
+        "Batas pendaftaran",
+    )
+    validate_event_schedule(parsed_start, parsed_end, parsed_deadline)
+
+    quota = validate_positive_int(
+        prompt_input("Kuota Peserta", default=str(existing["quota"])),
+        "Kuota",
+        max_value=MAX_UNSIGNED_INT,
+    )
+    if quota < int(existing["registered_count"]):
+        raise ValidationError(
+            f"Kuota ({quota}) tidak boleh lebih kecil dari jumlah peserta aktif ({existing['registered_count']})."
+        )
+
     print(f"Pilihan status: {', '.join(VALID_EVENT_STATUSES)}")
-    status = prompt_input("Status Event", default=existing["status"])
+    status = validate_event_status(
+        prompt_input("Status Event", default=existing["status"])
+    )
 
     updated = event_service.update_event(
         event_id=existing["id"],
@@ -498,9 +720,9 @@ def _edit_event_flow(admin_user: dict) -> None:
         title=title,
         description=description,
         location=location,
-        start_date=start_date,
-        end_date=end_date,
-        registration_deadline=deadline,
+        start_date=parsed_start,
+        end_date=parsed_end,
+        registration_deadline=parsed_deadline,
         quota=quota,
         status=status,
         admin_id=admin_user["id"],
@@ -530,14 +752,15 @@ def _manage_events_menu(admin_user: dict) -> None:
                 pause()
             elif choice == "2":
                 print(f"Pilihan status: {', '.join(VALID_EVENT_STATUSES)}")
-                status = prompt_input("Masukkan status")
+                status = validate_event_status(prompt_input("Masukkan status"))
                 events = event_service.list_events(only_approved=False, status=status)
                 _render_admin_events_table(events)
                 pause()
             elif choice == "3":
-                event_id = prompt_input("Masukkan Event ID (0 batal)")
-                if event_id == "0":
+                raw_event_id = prompt_input("Masukkan Event ID (0 batal)")
+                if raw_event_id == "0":
                     continue
+                event_id = validate_positive_int(raw_event_id, "Event ID")
                 event = event_service.get_event_detail(event_id, only_approved=False)
                 _display_admin_event_detail(event)
                 pause()
@@ -551,9 +774,12 @@ def _manage_events_menu(admin_user: dict) -> None:
                 if not events:
                     pause()
                     continue
-                event_id = prompt_input("Masukkan Event ID yang akan dihapus (0 batal)")
-                if event_id == "0":
+                raw_event_id = prompt_input(
+                    "Masukkan Event ID yang akan dihapus (0 batal)"
+                )
+                if raw_event_id == "0":
                     continue
+                event_id = validate_positive_int(raw_event_id, "Event ID")
                 target = event_service.get_event_detail(event_id, only_approved=False)
                 if confirm_action(
                     f"Yakin ingin menghapus event '{target['title']}' (beserta data pendaftarannya)?"
@@ -598,11 +824,19 @@ def _verify_events_menu(admin_user: dict) -> None:
                 pause()
                 continue
 
-            event_id = prompt_input("Masukkan Event ID yang akan diverifikasi (0 batal)")
-            if event_id == "0":
+            raw_event_id = prompt_input(
+                "Masukkan Event ID yang akan diverifikasi (0 batal)"
+            )
+            if raw_event_id == "0":
                 continue
 
+            event_id = validate_positive_int(raw_event_id, "Event ID")
             event = event_service.get_event_detail(event_id, only_approved=False)
+            if event["status"] in ("Cancelled", "Completed"):
+                raise ValidationError(
+                    f"Event berstatus '{event['status']}' tidak dapat diverifikasi ulang."
+                )
+
             _display_admin_event_detail(event)
 
             print_subheader("Keputusan Verifikasi")
@@ -704,9 +938,10 @@ def _monitoring_registrations_menu() -> None:
                 if not events:
                     pause()
                     continue
-                event_id = prompt_input("Masukkan Event ID (0 batal)")
-                if event_id == "0":
+                raw_event_id = prompt_input("Masukkan Event ID (0 batal)")
+                if raw_event_id == "0":
                     continue
+                event_id = validate_positive_int(raw_event_id, "Event ID")
                 event_service.get_event_detail(event_id, only_approved=False)
                 regs = registration_service.list_registrations(event_id=event_id)
                 _render_registrations_table(regs)
@@ -721,11 +956,16 @@ def _monitoring_registrations_menu() -> None:
                 if not regs:
                     pause()
                     continue
-                reg_id = prompt_input("Masukkan Registration ID (0 batal)")
-                if reg_id == "0":
+                raw_reg_id = prompt_input("Masukkan Registration ID (0 batal)")
+                if raw_reg_id == "0":
                     continue
+                reg_id = validate_id_in_choices(
+                    raw_reg_id,
+                    "Registration ID",
+                    {r["id"] for r in regs},
+                )
                 print(f"Pilihan status: {', '.join(VALID_REGISTRATION_STATUSES)}")
-                new_status = prompt_input("Status baru")
+                new_status = validate_registration_status(prompt_input("Status baru"))
                 updated = registration_service.update_registration_status(
                     reg_id, new_status
                 )

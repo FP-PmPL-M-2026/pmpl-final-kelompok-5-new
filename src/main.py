@@ -1,4 +1,4 @@
-"""Entrypoint for ITP Event Management System CLI (Guest & Admin roles)."""
+"""Entrypoint for ITP Event Management System CLI (Guest, Student & Admin roles)."""
 
 from __future__ import annotations
 

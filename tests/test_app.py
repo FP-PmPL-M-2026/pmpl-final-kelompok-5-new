@@ -1,15 +1,15 @@
-"""Automated unit tests for ITP Event Management System (Guest & Admin)."""
+"""Automated unit tests for ITP Event Management System (Guest, Student & Admin)."""
 
 from __future__ import annotations
 
 import io
 import unittest
 from contextlib import contextmanager, redirect_stdout
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from src.database.connection import DuplicateError, NotFoundError, ValidationError
-from src.menus import guest_menu
+from src.menus import admin_menu, guest_menu, student_menu
 from src.services import (
     auth_service,
     category_service,
@@ -254,6 +254,389 @@ class TestGuestMenuUI(unittest.TestCase):
         output = buf.getvalue()
         self.assertIn("HMTI", output)
         self.assertIn("BEM", output)
+
+
+class TestStudentFeatures(unittest.TestCase):
+    def test_register_for_event_success(self):
+        future_deadline = datetime.now() + timedelta(days=2)
+        future_start = datetime.now() + timedelta(days=3)
+        cursor = FakeCursor(
+            fetchone_seq=[
+                {
+                    "id": 5,
+                    "title": "Workshop Python",
+                    "status": "Approved",
+                    "start_date": future_start,
+                    "registration_deadline": future_deadline,
+                    "quota": 50,
+                },
+                None,  # not registered yet
+                {"cnt": 10},  # active registrations < quota
+                {
+                    "id": 21,
+                    "event_id": 5,
+                    "event_title": "Workshop Python",
+                    "location": "Lab 1",
+                    "start_date": future_start,
+                    "user_id": 2,
+                    "registration_date": datetime.now(),
+                    "status": "Registered",
+                },
+            ],
+            lastrowid=21,
+        )
+        with patch.object(
+            registration_service, "db_transaction", return_value=make_fake_tx(cursor)
+        ):
+            reg = registration_service.register_for_event(user_id=2, event_id=5)
+            self.assertEqual(reg["id"], 21)
+            self.assertEqual(reg["status"], "Registered")
+
+    def test_register_for_event_reactivates_cancelled_registration(self):
+        future_deadline = datetime.now() + timedelta(days=2)
+        future_start = datetime.now() + timedelta(days=3)
+        cursor = FakeCursor(
+            fetchone_seq=[
+                {
+                    "id": 5,
+                    "title": "Workshop Python",
+                    "status": "Approved",
+                    "start_date": future_start,
+                    "registration_deadline": future_deadline,
+                    "quota": 50,
+                },
+                {"id": 15, "status": "Cancelled"},
+                {"cnt": 10},
+                {
+                    "id": 15,
+                    "event_id": 5,
+                    "event_title": "Workshop Python",
+                    "location": "Lab 1",
+                    "start_date": future_start,
+                    "user_id": 2,
+                    "registration_date": datetime.now(),
+                    "status": "Registered",
+                },
+            ]
+        )
+        with patch.object(
+            registration_service, "db_transaction", return_value=make_fake_tx(cursor)
+        ):
+            reg = registration_service.register_for_event(user_id=2, event_id=5)
+            self.assertEqual(reg["id"], 15)
+            self.assertEqual(reg["status"], "Registered")
+
+    def test_register_for_event_duplicate_blocked(self):
+        future_deadline = datetime.now() + timedelta(days=2)
+        future_start = datetime.now() + timedelta(days=3)
+        cursor = FakeCursor(
+            fetchone_seq=[
+                {
+                    "id": 5,
+                    "title": "Workshop Python",
+                    "status": "Approved",
+                    "start_date": future_start,
+                    "registration_deadline": future_deadline,
+                    "quota": 50,
+                },
+                {"id": 15, "status": "Registered"},
+            ]
+        )
+        with patch.object(
+            registration_service, "db_transaction", return_value=make_fake_tx(cursor)
+        ):
+            with self.assertRaises(DuplicateError):
+                registration_service.register_for_event(user_id=2, event_id=5)
+
+    def test_register_for_event_quota_full_blocked(self):
+        future_deadline = datetime.now() + timedelta(days=2)
+        future_start = datetime.now() + timedelta(days=3)
+        cursor = FakeCursor(
+            fetchone_seq=[
+                {
+                    "id": 5,
+                    "title": "Workshop Python",
+                    "status": "Approved",
+                    "start_date": future_start,
+                    "registration_deadline": future_deadline,
+                    "quota": 20,
+                },
+                None,
+                {"cnt": 20},
+            ]
+        )
+        with patch.object(
+            registration_service, "db_transaction", return_value=make_fake_tx(cursor)
+        ):
+            with self.assertRaises(ValidationError):
+                registration_service.register_for_event(user_id=2, event_id=5)
+
+    def test_register_for_event_deadline_passed_and_unapproved_blocked(self):
+        past_deadline = datetime.now() - timedelta(hours=1)
+        future_start = datetime.now() + timedelta(days=1)
+        expired_cursor = FakeCursor(
+            fetchone_seq=[
+                {
+                    "id": 5,
+                    "title": "Workshop Python",
+                    "status": "Approved",
+                    "start_date": future_start,
+                    "registration_deadline": past_deadline,
+                    "quota": 20,
+                }
+            ]
+        )
+        with patch.object(
+            registration_service,
+            "db_transaction",
+            return_value=make_fake_tx(expired_cursor),
+        ):
+            with self.assertRaises(ValidationError):
+                registration_service.register_for_event(user_id=2, event_id=5)
+
+        pending_cursor = FakeCursor(
+            fetchone_seq=[
+                {
+                    "id": 6,
+                    "title": "Event Pending",
+                    "status": "Pending",
+                    "start_date": future_start,
+                    "registration_deadline": datetime.now() + timedelta(days=1),
+                    "quota": 20,
+                }
+            ]
+        )
+        with patch.object(
+            registration_service,
+            "db_transaction",
+            return_value=make_fake_tx(pending_cursor),
+        ):
+            with self.assertRaises(ValidationError):
+                registration_service.register_for_event(user_id=2, event_id=6)
+
+    def test_cancel_student_registration_success_and_attended_blocked(self):
+        future_start = datetime.now() + timedelta(days=2)
+        ok_cursor = FakeCursor(
+            fetchone_seq=[
+                {
+                    "id": 30,
+                    "event_id": 5,
+                    "user_id": 2,
+                    "status": "Registered",
+                    "event_title": "Workshop Python",
+                    "start_date": future_start,
+                    "event_status": "Approved",
+                }
+            ]
+        )
+        with patch.object(
+            registration_service, "db_transaction", return_value=make_fake_tx(ok_cursor)
+        ):
+            result = registration_service.cancel_student_registration(
+                user_id=2, registration_id=30
+            )
+            self.assertEqual(result["status"], "Cancelled")
+
+        attended_cursor = FakeCursor(
+            fetchone_seq=[
+                {
+                    "id": 31,
+                    "event_id": 5,
+                    "user_id": 2,
+                    "status": "Attended",
+                    "event_title": "Workshop Python",
+                    "start_date": future_start,
+                    "event_status": "Approved",
+                }
+            ]
+        )
+        with patch.object(
+            registration_service,
+            "db_transaction",
+            return_value=make_fake_tx(attended_cursor),
+        ):
+            with self.assertRaises(ValidationError):
+                registration_service.cancel_student_registration(
+                    user_id=2, registration_id=31
+                )
+
+    def test_student_dashboard_stats(self):
+        cursor = FakeCursor(
+            fetchone_seq=[{"cnt": 4}],
+            fetchall_seq=[
+                [
+                    {"status": "Registered", "cnt": 2},
+                    {"status": "Attended", "cnt": 1},
+                ]
+            ],
+        )
+        with patch.object(
+            registration_service, "db_transaction", return_value=make_fake_tx(cursor)
+        ):
+            stats = registration_service.get_student_dashboard_stats(user_id=2)
+            self.assertEqual(stats["available_events"], 4)
+            self.assertEqual(stats["registered_count"], 2)
+            self.assertEqual(stats["attended_count"], 1)
+            self.assertEqual(stats["cancelled_count"], 0)
+            self.assertEqual(stats["active_count"], 3)
+
+    def test_student_login_routes_to_student_dashboard(self):
+        fake_student = {
+            "id": 2,
+            "role_id": 2,
+            "role_name": "Student",
+            "name": "Joshua Lionel",
+            "email": "joshua@itp.ac.id",
+            "student_id": "2601001",
+        }
+        with (
+            patch("builtins.input", side_effect=["joshua@itp.ac.id", "1"]),
+            patch.object(guest_menu, "prompt_password", return_value="secret123"),
+            patch.object(auth_service, "authenticate", return_value=fake_student),
+            patch.object(guest_menu, "run_student_dashboard") as mock_dashboard,
+        ):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                guest_menu._handle_login()
+            mock_dashboard.assert_called_once_with(fake_student)
+
+    def test_student_registrations_table_rendering(self):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            student_menu._render_my_registrations_table(
+                [
+                    {
+                        "id": 10,
+                        "event_id": 5,
+                        "event_title": "Seminar Cyber Security",
+                        "organization_name": "HMTI",
+                        "start_date": datetime(2026, 12, 25, 9, 0),
+                        "location": "Aula ITP",
+                        "status": "Registered",
+                    }
+                ]
+            )
+        output = buf.getvalue()
+        self.assertIn("Seminar Cyber Security", output)
+        self.assertIn("Registered", output)
+
+
+class TestFailFastErrorHandling(unittest.TestCase):
+    def test_validate_positive_int_rejects_wrong_types_and_overflow(self):
+        for bad in ("abc", "1.5", "-3", "0", "+1", "1_000", True, None, ""):
+            with self.assertRaises(ValidationError):
+                validators.validate_positive_int(bad, "Event ID")
+
+        with self.assertRaises(ValidationError):
+            validators.validate_positive_int(
+                validators.MAX_UNSIGNED_INT + 1,
+                "Kuota",
+                max_value=validators.MAX_UNSIGNED_INT,
+            )
+
+    def test_validate_id_in_choices_checks_type_and_existence(self):
+        self.assertEqual(validators.validate_id_in_choices("2", "Role ID", {1, 2}), 2)
+        with self.assertRaises(ValidationError):
+            validators.validate_id_in_choices("abc", "Role ID", {1, 2})
+        with self.assertRaises(NotFoundError):
+            validators.validate_id_in_choices("99", "Role ID", {1, 2})
+
+    def test_validate_phone_and_student_id_strict(self):
+        with self.assertRaises(ValidationError):
+            validators.validate_phone("--------")
+        with self.assertRaises(ValidationError):
+            validators.validate_student_id("2601 001!", required=True)
+        self.assertEqual(
+            validators.validate_phone("+62 812-3456-7890"), "+62 812-3456-7890"
+        )
+        self.assertEqual(
+            validators.validate_student_id("2601001", required=True), "2601001"
+        )
+
+    def test_create_event_stops_immediately_on_non_numeric_org_id(self):
+        """If Organization ID is not an integer, CLI must fail fast without prompting Category/Title."""
+        fake_orgs = [
+            {
+                "id": 1,
+                "name": "HMTI",
+                "contact_email": None,
+                "contact_phone": None,
+                "description": None,
+            }
+        ]
+        fake_cats = [{"id": 1, "name": "Workshop", "description": None}]
+        with (
+            patch.object(
+                organization_service, "list_organizations", return_value=fake_orgs
+            ),
+            patch.object(
+                category_service, "list_categories", return_value=fake_cats
+            ),
+            patch("builtins.input", side_effect=["bukan_angka"]) as mock_input,
+        ):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                with self.assertRaises(ValidationError):
+                    admin_menu._create_event_flow({"id": 1})
+            # Only prompted once for Organization ID — did NOT continue to Category/Title/etc.
+            self.assertEqual(mock_input.call_count, 1)
+
+    def test_monitoring_update_stops_before_status_prompt_on_invalid_reg_id(self):
+        """If Registration ID is invalid, CLI must NOT ask for new status."""
+        fake_regs = [
+            {
+                "id": 10,
+                "event_title": "Workshop Python",
+                "student_name": "Budi",
+                "student_id": "2601002",
+                "student_email": "budi@itp.ac.id",
+                "registration_date": datetime(2026, 12, 8, 10, 0),
+                "status": "Registered",
+            }
+        ]
+        # Sequence: select menu '4', enter invalid Reg ID 'abc', press Enter on pause, select '0' to exit
+        with (
+            patch.object(
+                registration_service, "list_registrations", return_value=fake_regs
+            ),
+            patch("builtins.input", side_effect=["4", "abc", "", "0"]) as mock_input,
+        ):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                admin_menu._monitoring_registrations_menu()
+            output = buf.getvalue()
+            self.assertIn("[ERROR] Registration ID harus berupa angka bulat positif", output)
+            self.assertNotIn("Status baru", output)
+            self.assertEqual(mock_input.call_count, 4)
+
+    def test_student_cancel_stops_before_confirmation_on_invalid_reg_id(self):
+        """If Student enters non-numeric Reg ID on Cancel, CLI must NOT ask confirmation."""
+        fake_regs = [
+            {
+                "id": 10,
+                "event_id": 5,
+                "event_title": "Workshop Python",
+                "organization_name": "HMTI",
+                "start_date": datetime(2026, 12, 25, 9, 0),
+                "location": "Lab 1",
+                "status": "Registered",
+            }
+        ]
+        # Sequence: select '2' (Cancel), enter invalid Reg ID 'xyz', pause Enter, select '0' to exit
+        with (
+            patch.object(
+                registration_service,
+                "list_student_registrations",
+                return_value=fake_regs,
+            ),
+            patch("builtins.input", side_effect=["2", "xyz", "", "0"]),
+        ):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                student_menu._handle_my_registrations({"id": 2})
+            output = buf.getvalue()
+            self.assertIn("[ERROR] Registration ID harus berupa angka bulat positif", output)
+            self.assertNotIn("Yakin ingin membatalkan", output)
 
 
 if __name__ == "__main__":

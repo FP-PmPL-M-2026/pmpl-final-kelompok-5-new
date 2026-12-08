@@ -2,7 +2,7 @@
 
 Aplikasi **Command Line Interface (CLI)** berbasis **Python** dan **MySQL** untuk memusatkan pengelolaan serta informasi event kampus di **Institut Teknologi Palangka Raya (ITP)**.
 
-> **Status Implementasi Saat Ini:** Role **Guest** dan **Admin** sudah tersedia. Fitur dashboard **Student** akan dikembangkan pada tahap berikutnya.
+> **Status Implementasi Saat Ini:** Seluruh role utama (**Guest**, **Student**, dan **Admin**) sudah tersedia dan terintegrasi.
 
 ---
 
@@ -28,6 +28,7 @@ src/
 │   └── setup.py             # Inisialisasi role & akun Admin awal dari .env
 ├── menus/
 │   ├── guest_menu.py        # Antarmuka CLI untuk role Guest
+│   ├── student_menu.py      # Antarmuka CLI untuk role Student
 │   └── admin_menu.py        # Antarmuka CLI untuk role Admin
 ├── services/
 │   ├── auth_service.py      # Login & registrasi akun Student
@@ -35,7 +36,7 @@ src/
 │   ├── organization_service.py  # CRUD Organisasi/UKM/Himpunan
 │   ├── category_service.py  # CRUD Kategori Event
 │   ├── event_service.py     # CRUD Event, Search, Quota, & Verify Event
-│   └── registration_service.py  # Monitoring pendaftaran peserta
+│   └── registration_service.py  # Pendaftaran event Student & monitoring Admin
 └── utils/
     ├── security.py          # Hashing & verifikasi password (bcrypt)
     ├── validators.py        # Validasi input pengguna
@@ -133,9 +134,10 @@ Saat pertama kali dijalankan, aplikasi akan otomatis mengecek koneksi MySQL dan 
 3. **Buat & Verifikasi Event:**
    - Pilih **`4. Manage Events`** -> **`4. Tambah Event Baru`**.
    - Jika disimpan sebagai `Pending`, masuk ke **`5. Verify Events`** lalu pilih **`1. Approve`** agar event terpublikasi.
-4. **Uji sebagai Guest:**
+4. **Uji sebagai Guest & Student:**
    - Pilih **`0. Logout`** dari Admin Dashboard.
-   - Di menu Guest, coba **`1. View Event List`**, **`2. Search / Filter Event`**, **`3. View Event Details & Quota`**, serta **`5. Register Account (Student)`**.
+   - Di menu Guest, coba **`1. View Event List`**, **`2. Search / Filter Event`**, **`3. View Event Details & Quota`**, lalu buat akun mahasiswa melalui **`5. Register Account (Student)`**.
+   - Pilih **`4. Login`** memakai akun Student yang baru dibuat untuk masuk ke **Student Dashboard**, lalu coba **Browse Events**, **Register for Event**, dan **My Registrations**.
 
 ---
 
@@ -147,6 +149,15 @@ Saat pertama kali dijalankan, aplikasi akan otomatis mengecek koneksi MySQL dan 
 - **View Event Details & Quota** — Melihat detail lengkap event termasuk total kuota, peserta terdaftar, dan sisa kuota.
 - **Register Account** — Mendaftarkan akun mahasiswa (`Student`) baru.
 - **Login** — Masuk ke sistem sesuai role (RBAC).
+
+### Role Student
+- **Dashboard Statistik** — Ringkasan event tersedia serta jumlah pendaftaran aktif, hadir, dan dibatalkan.
+- **Browse Events** — Melihat seluruh daftar event `Approved` beserta sisa kuota.
+- **Search / Filter Events** — Mencari event berdasarkan kata kunci, kategori, atau organisasi.
+- **View Event Details & Quota** — Melihat detail lengkap event, sisa kuota, dan status pendaftaran pribadi.
+- **Register for Event** — Mendaftar sebagai peserta event (otomatis memvalidasi status `Approved`, batas waktu pendaftaran, ketersediaan kuota, serta mencegah pendaftaran duplikat).
+- **My Registrations** — Melihat daftar event yang diikuti dan membatalkan pendaftaran (`Cancel`) sebelum event dimulai.
+- **Logout** — Mengakhiri sesi dan kembali ke Main Menu.
 
 ### Role Admin
 - **Dashboard Statistik** — Ringkasan jumlah user, organisasi, kategori, event per status, dan total pendaftaran.

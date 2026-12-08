@@ -10,6 +10,7 @@ from src.database.connection import (
     db_transaction,
 )
 from src.utils.validators import (
+    MAX_UNSIGNED_INT,
     validate_datetime,
     validate_event_schedule,
     validate_event_status,
@@ -150,8 +151,12 @@ def create_event(
     approve_immediately: bool = False,
 ) -> dict:
     """Create a new event (Pending by default, or Approved if verified immediately)."""
-    oid = validate_positive_int(organization_id, "Organization ID")
-    cid = validate_positive_int(category_id, "Category ID")
+    oid = validate_positive_int(
+        organization_id, "Organization ID", max_value=MAX_UNSIGNED_INT
+    )
+    cid = validate_positive_int(
+        category_id, "Category ID", max_value=MAX_UNSIGNED_INT
+    )
     clean_title = validate_text(title, "Judul event", min_len=3, max_len=200)
     clean_desc = validate_text(
         description or "", "Deskripsi event", max_len=5000, required=False
@@ -161,7 +166,7 @@ def create_event(
     parsed_end = validate_datetime(end_date, "Tanggal selesai")
     parsed_deadline = validate_datetime(registration_deadline, "Batas pendaftaran")
     validate_event_schedule(parsed_start, parsed_end, parsed_deadline)
-    clean_quota = validate_positive_int(quota, "Kuota")
+    clean_quota = validate_positive_int(quota, "Kuota", max_value=MAX_UNSIGNED_INT)
 
     status = "Approved" if approve_immediately else "Pending"
     verified_by = created_by if approve_immediately else None
@@ -229,8 +234,12 @@ def update_event(
 ) -> dict:
     """Update an existing event's attributes and status."""
     eid = validate_positive_int(event_id, "Event ID")
-    oid = validate_positive_int(organization_id, "Organization ID")
-    cid = validate_positive_int(category_id, "Category ID")
+    oid = validate_positive_int(
+        organization_id, "Organization ID", max_value=MAX_UNSIGNED_INT
+    )
+    cid = validate_positive_int(
+        category_id, "Category ID", max_value=MAX_UNSIGNED_INT
+    )
     clean_title = validate_text(title, "Judul event", min_len=3, max_len=200)
     clean_desc = validate_text(
         description or "", "Deskripsi event", max_len=5000, required=False
@@ -240,7 +249,7 @@ def update_event(
     parsed_end = validate_datetime(end_date, "Tanggal selesai")
     parsed_deadline = validate_datetime(registration_deadline, "Batas pendaftaran")
     validate_event_schedule(parsed_start, parsed_end, parsed_deadline)
-    clean_quota = validate_positive_int(quota, "Kuota")
+    clean_quota = validate_positive_int(quota, "Kuota", max_value=MAX_UNSIGNED_INT)
     clean_status = validate_event_status(status)
 
     with db_transaction() as cursor:

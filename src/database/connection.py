@@ -67,6 +67,11 @@ def db_transaction() -> Iterator:
     try:
         yield cursor
         conn.commit()
+    except pymysql.err.DataError as exc:
+        conn.rollback()
+        raise ValidationError(
+            "Input tidak sesuai tipe data atau melebihi batas panjang kolom database."
+        ) from exc
     except pymysql.err.IntegrityError as exc:
         conn.rollback()
         code = exc.args[0] if exc.args else None
