@@ -32,6 +32,6 @@ Tahapan Waterfall:
 | Day 2 (Sabtu 5 Desember 2026) (finish) | Setup Table Testing | 05_testing.md |
 | Day 3 (Minggu 6 Desember 2026) (finish) | Design | 04_design.md |
 | Day 4 (Senin 7 Desember 2026) (finish)  | Code & Testting  | Root Src & 05_testing.md |
-| Day 5 (Selasa 8 Desember 2026) (Plan) | Code & Testting | Root Src & 05_testing.md |
+| Day 5 (Selasa 8 Desember 2026) (finish) | Code & Testting | Root Src & 05_testing.md |
 | Day 6 (Rabu 9 Desember 2026) (Plan) | Make A Slides | slides.pdf |
 
