@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from src.database.connection import (
-    DatabaseError,
+from src.storage.json_store import (
     DuplicateError,
     NotFoundError,
+    StorageError,
     ValidationError,
 )
 from src.services import (
@@ -93,7 +93,7 @@ def _execute_event_registration(student_user: dict, event: dict) -> None:
             f"Registration completed. Anda terdaftar pada '{reg['event_title']}' "
             f"(Reg ID: {reg['id']}, Status: {reg['status']})."
         )
-    except (ValidationError, DuplicateError, NotFoundError, DatabaseError) as exc:
+    except (ValidationError, DuplicateError, NotFoundError, StorageError) as exc:
         print_error(str(exc))
 
 
@@ -126,7 +126,7 @@ def _show_event_detail_and_register_option(student_user: dict, raw_event_id: str
 
         print()
         _execute_event_registration(student_user, event)
-    except (ValidationError, NotFoundError, DatabaseError) as exc:
+    except (ValidationError, NotFoundError, StorageError) as exc:
         print_error(str(exc))
 
 
@@ -151,7 +151,7 @@ def _handle_browse_events(student_user: dict) -> None:
         events = event_service.list_events(only_approved=True)
         _render_student_events_table(events)
         _prompt_optional_detail_and_register(student_user, events)
-    except (ValidationError, DatabaseError) as exc:
+    except (ValidationError, StorageError) as exc:
         print_error(str(exc))
         pause()
 
@@ -215,7 +215,7 @@ def _handle_search_events(student_user: dict) -> None:
 
         _render_student_events_table(events)
         _prompt_optional_detail_and_register(student_user, events)
-    except (ValidationError, NotFoundError, DatabaseError) as exc:
+    except (ValidationError, NotFoundError, StorageError) as exc:
         print_error(str(exc))
         pause()
 
@@ -249,7 +249,7 @@ def _handle_register_for_event(student_user: dict) -> None:
         _display_event_detail_card(event)
         print()
         _execute_event_registration(student_user, event)
-    except (ValidationError, DuplicateError, NotFoundError, DatabaseError) as exc:
+    except (ValidationError, DuplicateError, NotFoundError, StorageError) as exc:
         print_error(str(exc))
     pause()
 
@@ -260,7 +260,7 @@ def _handle_my_registrations(student_user: dict) -> None:
         try:
             regs = registration_service.list_student_registrations(student_user["id"])
             _render_my_registrations_table(regs)
-        except DatabaseError as exc:
+        except StorageError as exc:
             print_error(str(exc))
             pause()
             return
@@ -325,7 +325,7 @@ def _handle_my_registrations(student_user: dict) -> None:
             else:
                 print_error("Menu selection is not valid.")
                 pause()
-        except (ValidationError, NotFoundError, DatabaseError) as exc:
+        except (ValidationError, NotFoundError, StorageError) as exc:
             print_error(str(exc))
             pause()
 
@@ -349,7 +349,7 @@ def run_student_dashboard(student_user: dict) -> None:
                 f"Hadir: {stats['attended_count']} | "
                 f"Dibatalkan: {stats['cancelled_count']}"
             )
-        except DatabaseError as exc:
+        except StorageError as exc:
             print_warning(f"Gagal memuat ringkasan dashboard: {exc}")
 
         print_subheader("Student Menu")

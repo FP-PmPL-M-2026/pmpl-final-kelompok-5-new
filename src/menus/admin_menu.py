@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from src.database.connection import (
-    DatabaseError,
+from src.storage.json_store import (
     DuplicateError,
     NotFoundError,
+    StorageError,
     ValidationError,
 )
 from src.services import (
@@ -93,7 +93,7 @@ def _manage_users_menu(admin_user: dict) -> None:
                 print_subheader("Tambah User Baru")
                 roles = user_service.list_roles()
                 if not roles:
-                    raise NotFoundError("Belum ada data role di database.")
+                    raise NotFoundError("Belum ada data role di penyimpanan JSON.")
                 print_table(
                     ["ID", "Role", "Deskripsi"],
                     [[r["id"], r["name"], r["description"]] for r in roles],
@@ -228,7 +228,7 @@ def _manage_users_menu(admin_user: dict) -> None:
             else:
                 print_error("Menu selection is not valid.")
                 pause()
-        except (ValidationError, NotFoundError, DuplicateError, DatabaseError) as exc:
+        except (ValidationError, NotFoundError, DuplicateError, StorageError) as exc:
             print_error(str(exc))
             pause()
 
@@ -381,7 +381,7 @@ def _manage_organizations_menu() -> None:
             else:
                 print_error("Menu selection is not valid.")
                 pause()
-        except (ValidationError, NotFoundError, DuplicateError, DatabaseError) as exc:
+        except (ValidationError, NotFoundError, DuplicateError, StorageError) as exc:
             print_error(str(exc))
             pause()
 
@@ -496,7 +496,7 @@ def _manage_categories_menu() -> None:
             else:
                 print_error("Menu selection is not valid.")
                 pause()
-        except (ValidationError, NotFoundError, DuplicateError, DatabaseError) as exc:
+        except (ValidationError, NotFoundError, DuplicateError, StorageError) as exc:
             print_error(str(exc))
             pause()
 
@@ -792,7 +792,7 @@ def _manage_events_menu(admin_user: dict) -> None:
             else:
                 print_error("Menu selection is not valid.")
                 pause()
-        except (ValidationError, NotFoundError, DuplicateError, DatabaseError) as exc:
+        except (ValidationError, NotFoundError, DuplicateError, StorageError) as exc:
             print_error(str(exc))
             pause()
 
@@ -862,7 +862,7 @@ def _verify_events_menu(admin_user: dict) -> None:
             else:
                 print_error("Menu selection is not valid.")
             pause()
-        except (ValidationError, NotFoundError, DatabaseError) as exc:
+        except (ValidationError, NotFoundError, StorageError) as exc:
             print_error(str(exc))
             pause()
 
@@ -979,7 +979,7 @@ def _monitoring_registrations_menu() -> None:
             else:
                 print_error("Menu selection is not valid.")
                 pause()
-        except (ValidationError, NotFoundError, DatabaseError) as exc:
+        except (ValidationError, NotFoundError, StorageError) as exc:
             print_error(str(exc))
             pause()
 
@@ -1008,7 +1008,7 @@ def run_admin_dashboard(admin_user: dict) -> None:
                 f"Rejected: {stats['rejected_events']}) | "
                 f"Pendaftaran: {stats['total_registrations']}"
             )
-        except DatabaseError as exc:
+        except StorageError as exc:
             print_warning(f"Gagal memuat ringkasan dashboard: {exc}")
 
         print_subheader("Admin Menu")

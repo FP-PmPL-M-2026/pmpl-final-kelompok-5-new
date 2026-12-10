@@ -1,12 +1,14 @@
-"""Authentication and account registration service."""
+"""Authentication and account registration service (JSON storage)."""
 
 from __future__ import annotations
 
-from src.database.connection import (
-    DatabaseError,
+from src.storage.json_store import (
     DuplicateError,
+    StorageError,
     ValidationError,
-    db_transaction,
+    json_transaction,
+    next_id,
+    now_str,
 )
 from src.utils.security import hash_password, verify_password
 from src.utils.validators import (
@@ -23,36 +25,27 @@ def authenticate(email: str, password: str) -> dict:
     if not password:
         raise ValidationError("Invalid email or password.")
 
-    with db_transaction() as cursor:
-        cursor.execute(
-            """
-            SELECT
-                u.id,
-                u.role_id,
-                r.name AS role_name,
-                u.name,
-                u.email,
-                u.password,
-                u.student_id
-            FROM users u
-            INNER JOIN roles r ON r.id = u.role_id
-            WHERE LOWER(u.email) = LOWER(%s)
-            LIMIT 1
-            """,
-            (clean_email,),
+    with json_transaction(write=False) as data:
+        role_map = {r["id"]: r["name"] for r in data["roles"]}
+        user = next(
+            (u for u in data["users"] if u["email"].lower() == clean_email.lower()),
+            None,
         )
-        user = cursor.fetchone()
 
     if not user or not verify_password(password, user["password"]):
         raise ValidationError("Invalid email or password.")
 
+    role_name = role_map.get(user["role_id"])
+    if not role_name:
+        raise StorageError("Role pengguna tidak ditemukan di penyimpanan JSON.")
+
     return {
         "id": user["id"],
         "role_id": user["role_id"],
-        "role_name": user["role_name"],
+        "role_name": role_name,
         "name": user["name"],
         "email": user["email"],
-        "student_id": user["student_id"],
+        "student_id": user.get("student_id"),
     }
 
 
@@ -73,45 +66,37 @@ def register_student(
         raise ValidationError("Konfirmasi password tidak cocok.")
 
     password_hash = hash_password(clean_password)
+    timestamp = now_str()
 
-    with db_transaction() as cursor:
-        cursor.execute(
-            "SELECT id, name FROM roles WHERE LOWER(name) = 'student' LIMIT 1"
+    with json_transaction(write=True) as data:
+        student_role = next(
+            (r for r in data["roles"] if r["name"].lower() == "student"),
+            None,
         )
-        student_role = cursor.fetchone()
         if not student_role:
-            raise DatabaseError(
-                "Role 'Student' tidak ditemukan di database. Pastikan tabel roles sudah terisi."
+            raise StorageError(
+                "Role 'Student' tidak ditemukan di penyimpanan data JSON."
             )
 
-        cursor.execute(
-            "SELECT id FROM users WHERE LOWER(email) = LOWER(%s) LIMIT 1",
-            (clean_email,),
-        )
-        if cursor.fetchone():
+        if any(u["email"].lower() == clean_email.lower() for u in data["users"]):
             raise DuplicateError(f"Email '{clean_email}' sudah terdaftar.")
 
-        cursor.execute(
-            "SELECT id FROM users WHERE student_id = %s LIMIT 1",
-            (clean_nim,),
-        )
-        if cursor.fetchone():
+        if any(u.get("student_id") == clean_nim for u in data["users"]):
             raise DuplicateError(f"NIM '{clean_nim}' sudah terdaftar.")
 
-        cursor.execute(
-            """
-            INSERT INTO users (role_id, name, email, password, student_id)
-            VALUES (%s, %s, %s, %s, %s)
-            """,
-            (
-                student_role["id"],
-                clean_name,
-                clean_email,
-                password_hash,
-                clean_nim,
-            ),
+        new_id = next_id(data, "users")
+        data["users"].append(
+            {
+                "id": new_id,
+                "role_id": student_role["id"],
+                "name": clean_name,
+                "email": clean_email,
+                "password": password_hash,
+                "student_id": clean_nim,
+                "created_at": timestamp,
+                "updated_at": timestamp,
+            }
         )
-        new_id = cursor.lastrowid
 
     return {
         "id": new_id,
@@ -120,4 +105,56 @@ def register_student(
         "name": clean_name,
         "email": clean_email,
         "student_id": clean_nim,
+    }
+
+
+def create_initial_admin(
+    name: str,
+    email: str,
+    password: str,
+    confirm_password: str,
+) -> dict:
+    """Create the initial Admin account during first-time setup (no .env required)."""
+    clean_name = validate_text(name, "Nama Admin", min_len=2, max_len=100)
+    clean_email = validate_email(email, required=True)
+    clean_password = validate_password(password, min_len=6)
+
+    if clean_password != confirm_password:
+        raise ValidationError("Konfirmasi password tidak cocok.")
+
+    password_hash = hash_password(clean_password)
+    timestamp = now_str()
+
+    with json_transaction(write=True) as data:
+        admin_role = next(
+            (r for r in data["roles"] if r["name"].lower() == "admin"),
+            None,
+        )
+        if not admin_role:
+            raise StorageError("Role 'Admin' tidak ditemukan di penyimpanan data JSON.")
+
+        if any(u["email"].lower() == clean_email.lower() for u in data["users"]):
+            raise DuplicateError(f"Email '{clean_email}' sudah terdaftar.")
+
+        new_id = next_id(data, "users")
+        data["users"].append(
+            {
+                "id": new_id,
+                "role_id": admin_role["id"],
+                "name": clean_name,
+                "email": clean_email,
+                "password": password_hash,
+                "student_id": None,
+                "created_at": timestamp,
+                "updated_at": timestamp,
+            }
+        )
+
+    return {
+        "id": new_id,
+        "role_id": admin_role["id"],
+        "role_name": admin_role["name"],
+        "name": clean_name,
+        "email": clean_email,
+        "student_id": None,
     }

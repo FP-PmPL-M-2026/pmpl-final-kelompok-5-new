@@ -6,7 +6,7 @@ import re
 from datetime import datetime
 from typing import Collection, Optional
 
-from src.database.connection import NotFoundError, ValidationError
+from src.storage.json_store import NotFoundError, ValidationError
 
 EMAIL_REGEX = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 PHONE_REGEX = re.compile(r"^[0-9+\-\s()]{7,20}$")

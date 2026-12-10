@@ -1,13 +1,18 @@
-"""Event management, discovery, quota calculation, and verification service."""
+"""Event management, discovery, quota calculation, and verification service (JSON storage)."""
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Optional
 
-from src.database.connection import (
+from src.storage.json_store import (
     NotFoundError,
     ValidationError,
-    db_transaction,
+    json_transaction,
+    next_id,
+    now_str,
+    parse_dt,
+    to_dt_str,
 )
 from src.utils.validators import (
     MAX_UNSIGNED_INT,
@@ -18,49 +23,49 @@ from src.utils.validators import (
     validate_text,
 )
 
-BASE_EVENT_SELECT = """
-    SELECT
-        e.id,
-        e.organization_id,
-        o.name AS organization_name,
-        o.contact_email AS organization_email,
-        o.contact_phone AS organization_phone,
-        e.category_id,
-        c.name AS category_name,
-        e.created_by,
-        creator.name AS created_by_name,
-        e.verified_by,
-        verifier.name AS verified_by_name,
-        e.title,
-        e.description,
-        e.location,
-        e.start_date,
-        e.end_date,
-        e.registration_deadline,
-        e.quota,
-        e.status,
-        e.created_at,
-        e.updated_at,
-        COALESCE(reg.active_count, 0) AS registered_count,
-        CASE
-            WHEN e.quota > COALESCE(reg.active_count, 0)
-            THEN e.quota - COALESCE(reg.active_count, 0)
-            ELSE 0
-        END AS remaining_quota
-    FROM events e
-    INNER JOIN organizations o ON o.id = e.organization_id
-    INNER JOIN categories c ON c.id = e.category_id
-    INNER JOIN users creator ON creator.id = e.created_by
-    LEFT JOIN users verifier ON verifier.id = e.verified_by
-    LEFT JOIN (
-        SELECT
-            event_id,
-            COUNT(*) AS active_count
-        FROM event_registrations
-        WHERE status IN ('Registered', 'Attended')
-        GROUP BY event_id
-    ) reg ON reg.event_id = e.id
-"""
+
+def _hydrate_event(event: dict, data: dict) -> dict:
+    orgs = {o["id"]: o for o in data["organizations"]}
+    cats = {c["id"]: c for c in data["categories"]}
+    users = {u["id"]: u for u in data["users"]}
+
+    org = orgs.get(event["organization_id"], {})
+    cat = cats.get(event["category_id"], {})
+    creator = users.get(event["created_by"], {})
+    verifier = users.get(event.get("verified_by"), {}) if event.get("verified_by") else {}
+
+    active_count = sum(
+        1
+        for r in data["event_registrations"]
+        if r["event_id"] == event["id"] and r["status"] in ("Registered", "Attended")
+    )
+    quota = int(event["quota"])
+
+    return {
+        "id": event["id"],
+        "organization_id": event["organization_id"],
+        "organization_name": org.get("name", "-"),
+        "organization_email": org.get("contact_email"),
+        "organization_phone": org.get("contact_phone"),
+        "category_id": event["category_id"],
+        "category_name": cat.get("name", "-"),
+        "created_by": event["created_by"],
+        "created_by_name": creator.get("name", "-"),
+        "verified_by": event.get("verified_by"),
+        "verified_by_name": verifier.get("name") if verifier else None,
+        "title": event["title"],
+        "description": event.get("description"),
+        "location": event["location"],
+        "start_date": parse_dt(event["start_date"]),
+        "end_date": parse_dt(event["end_date"]),
+        "registration_deadline": parse_dt(event["registration_deadline"]),
+        "quota": quota,
+        "status": event["status"],
+        "created_at": parse_dt(event.get("created_at")),
+        "updated_at": parse_dt(event.get("updated_at")),
+        "registered_count": active_count,
+        "remaining_quota": max(quota - active_count, 0),
+    }
 
 
 def list_events(
@@ -71,46 +76,53 @@ def list_events(
     status: Optional[str] = None,
 ) -> list[dict]:
     """List events with optional filters and computed quota metrics."""
-    conditions: list[str] = []
-    params: list = []
-
+    clean_status = None
     if only_approved:
-        conditions.append("e.status = 'Approved'")
+        clean_status = "Approved"
     elif status and status.strip():
         clean_status = validate_event_status(status)
-        conditions.append("e.status = %s")
-        params.append(clean_status)
+
+    cid = (
+        validate_positive_int(category_id, "Category ID", max_value=MAX_UNSIGNED_INT)
+        if category_id not in (None, "")
+        else None
+    )
+    oid = (
+        validate_positive_int(
+            organization_id, "Organization ID", max_value=MAX_UNSIGNED_INT
+        )
+        if organization_id not in (None, "")
+        else None
+    )
+
+    with json_transaction(write=False) as data:
+        results = [_hydrate_event(ev, data) for ev in data["events"]]
+
+    if clean_status:
+        results = [ev for ev in results if ev["status"] == clean_status]
+
+    if cid is not None:
+        results = [ev for ev in results if ev["category_id"] == cid]
+
+    if oid is not None:
+        results = [ev for ev in results if ev["organization_id"] == oid]
 
     if keyword and keyword.strip():
-        like = f"%{keyword.strip()}%"
-        conditions.append(
-            "(e.title LIKE %s OR COALESCE(e.description, '') LIKE %s "
-            "OR e.location LIKE %s OR o.name LIKE %s OR c.name LIKE %s)"
-        )
-        params.extend([like, like, like, like, like])
+        kw = keyword.strip().lower()
+        results = [
+            ev
+            for ev in results
+            if kw in ev["title"].lower()
+            or kw in (ev["description"] or "").lower()
+            or kw in ev["location"].lower()
+            or kw in ev["organization_name"].lower()
+            or kw in ev["category_name"].lower()
+        ]
 
-    if category_id not in (None, ""):
-        cid = validate_positive_int(category_id, "Category ID")
-        conditions.append("e.category_id = %s")
-        params.append(cid)
-
-    if organization_id not in (None, ""):
-        oid = validate_positive_int(organization_id, "Organization ID")
-        conditions.append("e.organization_id = %s")
-        params.append(oid)
-
-    where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-
-    with db_transaction() as cursor:
-        cursor.execute(
-            f"""
-            {BASE_EVENT_SELECT}
-            {where_clause}
-            ORDER BY e.start_date ASC, e.id ASC
-            """,
-            tuple(params),
-        )
-        return list(cursor.fetchall())
+    return sorted(
+        results,
+        key=lambda ev: (ev["start_date"] or datetime.max, ev["id"]),
+    )
 
 
 def get_event_detail(
@@ -119,22 +131,11 @@ def get_event_detail(
 ) -> dict:
     """Get full event details including quota availability."""
     eid = validate_positive_int(event_id, "Event ID")
-    extra_filter = "AND e.status = 'Approved'" if only_approved else ""
-
-    with db_transaction() as cursor:
-        cursor.execute(
-            f"""
-            {BASE_EVENT_SELECT}
-            WHERE e.id = %s {extra_filter}
-            LIMIT 1
-            """,
-            (eid,),
-        )
-        event = cursor.fetchone()
-
-    if not event:
-        raise NotFoundError("Event not found.")
-    return event
+    with json_transaction(write=False) as data:
+        ev = next((e for e in data["events"] if e["id"] == eid), None)
+        if not ev or (only_approved and ev["status"] != "Approved"):
+            raise NotFoundError("Event not found.")
+        return _hydrate_event(ev, data)
 
 
 def create_event(
@@ -144,9 +145,9 @@ def create_event(
     title: str,
     description: Optional[str],
     location: str,
-    start_date: str,
-    end_date: str,
-    registration_deadline: str,
+    start_date: str | datetime,
+    end_date: str | datetime,
+    registration_deadline: str | datetime,
     quota: int | str,
     approve_immediately: bool = False,
 ) -> dict:
@@ -170,52 +171,34 @@ def create_event(
 
     status = "Approved" if approve_immediately else "Pending"
     verified_by = created_by if approve_immediately else None
+    timestamp = now_str()
 
-    with db_transaction() as cursor:
-        cursor.execute("SELECT id FROM organizations WHERE id = %s LIMIT 1", (oid,))
-        if not cursor.fetchone():
+    with json_transaction(write=True) as data:
+        if not any(o["id"] == oid for o in data["organizations"]):
             raise NotFoundError(f"Organisasi dengan ID {oid} tidak ditemukan.")
 
-        cursor.execute("SELECT id FROM categories WHERE id = %s LIMIT 1", (cid,))
-        if not cursor.fetchone():
+        if not any(c["id"] == cid for c in data["categories"]):
             raise NotFoundError(f"Kategori dengan ID {cid} tidak ditemukan.")
 
-        cursor.execute(
-            """
-            INSERT INTO events (
-                organization_id,
-                category_id,
-                created_by,
-                verified_by,
-                title,
-                description,
-                location,
-                start_date,
-                end_date,
-                registration_deadline,
-                quota,
-                status
-            )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (
-                oid,
-                cid,
-                created_by,
-                verified_by,
-                clean_title,
-                clean_desc,
-                clean_location,
-                parsed_start,
-                parsed_end,
-                parsed_deadline,
-                clean_quota,
-                status,
-            ),
-        )
-        new_id = cursor.lastrowid
-
-    return get_event_detail(new_id)
+        record = {
+            "id": next_id(data, "events"),
+            "organization_id": oid,
+            "category_id": cid,
+            "created_by": created_by,
+            "verified_by": verified_by,
+            "title": clean_title,
+            "description": clean_desc,
+            "location": clean_location,
+            "start_date": to_dt_str(parsed_start),
+            "end_date": to_dt_str(parsed_end),
+            "registration_deadline": to_dt_str(parsed_deadline),
+            "quota": clean_quota,
+            "status": status,
+            "created_at": timestamp,
+            "updated_at": timestamp,
+        }
+        data["events"].append(record)
+        return _hydrate_event(record, data)
 
 
 def update_event(
@@ -225,9 +208,9 @@ def update_event(
     title: str,
     description: Optional[str],
     location: str,
-    start_date: str,
-    end_date: str,
-    registration_deadline: str,
+    start_date: str | datetime,
+    end_date: str | datetime,
+    registration_deadline: str | datetime,
     quota: int | str,
     status: str,
     admin_id: int,
@@ -252,75 +235,44 @@ def update_event(
     clean_quota = validate_positive_int(quota, "Kuota", max_value=MAX_UNSIGNED_INT)
     clean_status = validate_event_status(status)
 
-    with db_transaction() as cursor:
-        cursor.execute(
-            "SELECT id, verified_by FROM events WHERE id = %s LIMIT 1",
-            (eid,),
-        )
-        existing = cursor.fetchone()
-        if not existing:
+    with json_transaction(write=True) as data:
+        ev = next((e for e in data["events"] if e["id"] == eid), None)
+        if not ev:
             raise NotFoundError("Event not found.")
 
-        cursor.execute("SELECT id FROM organizations WHERE id = %s LIMIT 1", (oid,))
-        if not cursor.fetchone():
+        if not any(o["id"] == oid for o in data["organizations"]):
             raise NotFoundError(f"Organisasi dengan ID {oid} tidak ditemukan.")
 
-        cursor.execute("SELECT id FROM categories WHERE id = %s LIMIT 1", (cid,))
-        if not cursor.fetchone():
+        if not any(c["id"] == cid for c in data["categories"]):
             raise NotFoundError(f"Kategori dengan ID {cid} tidak ditemukan.")
 
-        cursor.execute(
-            """
-            SELECT COUNT(*) AS cnt
-            FROM event_registrations
-            WHERE event_id = %s AND status IN ('Registered', 'Attended')
-            """,
-            (eid,),
+        active_regs = sum(
+            1
+            for r in data["event_registrations"]
+            if r["event_id"] == eid and r["status"] in ("Registered", "Attended")
         )
-        active_regs = cursor.fetchone()["cnt"]
         if clean_quota < active_regs:
             raise ValidationError(
                 f"Kuota ({clean_quota}) tidak boleh lebih kecil dari jumlah peserta aktif ({active_regs})."
             )
 
-        verified_by = existing["verified_by"]
+        verified_by = ev.get("verified_by")
         if clean_status in ("Approved", "Rejected"):
             verified_by = admin_id
 
-        cursor.execute(
-            """
-            UPDATE events
-            SET
-                organization_id = %s,
-                category_id = %s,
-                verified_by = %s,
-                title = %s,
-                description = %s,
-                location = %s,
-                start_date = %s,
-                end_date = %s,
-                registration_deadline = %s,
-                quota = %s,
-                status = %s
-            WHERE id = %s
-            """,
-            (
-                oid,
-                cid,
-                verified_by,
-                clean_title,
-                clean_desc,
-                clean_location,
-                parsed_start,
-                parsed_end,
-                parsed_deadline,
-                clean_quota,
-                clean_status,
-                eid,
-            ),
-        )
-
-    return get_event_detail(eid)
+        ev["organization_id"] = oid
+        ev["category_id"] = cid
+        ev["verified_by"] = verified_by
+        ev["title"] = clean_title
+        ev["description"] = clean_desc
+        ev["location"] = clean_location
+        ev["start_date"] = to_dt_str(parsed_start)
+        ev["end_date"] = to_dt_str(parsed_end)
+        ev["registration_deadline"] = to_dt_str(parsed_deadline)
+        ev["quota"] = clean_quota
+        ev["status"] = clean_status
+        ev["updated_at"] = now_str()
+        return _hydrate_event(ev, data)
 
 
 def verify_event(event_id: int | str, admin_id: int, approve: bool) -> dict:
@@ -328,77 +280,52 @@ def verify_event(event_id: int | str, admin_id: int, approve: bool) -> dict:
     eid = validate_positive_int(event_id, "Event ID")
     new_status = "Approved" if approve else "Rejected"
 
-    with db_transaction() as cursor:
-        cursor.execute(
-            "SELECT id, status FROM events WHERE id = %s LIMIT 1",
-            (eid,),
-        )
-        event = cursor.fetchone()
-        if not event:
+    with json_transaction(write=True) as data:
+        ev = next((e for e in data["events"] if e["id"] == eid), None)
+        if not ev:
             raise NotFoundError("Event not found.")
 
-        if event["status"] in ("Cancelled", "Completed"):
+        if ev["status"] in ("Cancelled", "Completed"):
             raise ValidationError(
-                f"Event berstatus '{event['status']}' tidak dapat diverifikasi ulang."
+                f"Event berstatus '{ev['status']}' tidak dapat diverifikasi ulang."
             )
 
-        cursor.execute(
-            """
-            UPDATE events
-            SET status = %s, verified_by = %s
-            WHERE id = %s
-            """,
-            (new_status, admin_id, eid),
-        )
-
-    return get_event_detail(eid)
+        ev["status"] = new_status
+        ev["verified_by"] = admin_id
+        ev["updated_at"] = now_str()
+        return _hydrate_event(ev, data)
 
 
 def delete_event(event_id: int | str) -> None:
-    """Delete an event by ID."""
+    """Delete an event by ID (and cascade its registrations)."""
     eid = validate_positive_int(event_id, "Event ID")
-    with db_transaction() as cursor:
-        cursor.execute("SELECT id FROM events WHERE id = %s LIMIT 1", (eid,))
-        if not cursor.fetchone():
+    with json_transaction(write=True) as data:
+        if not any(e["id"] == eid for e in data["events"]):
             raise NotFoundError("Event not found.")
 
-        cursor.execute("DELETE FROM events WHERE id = %s", (eid,))
+        data["event_registrations"] = [
+            r for r in data["event_registrations"] if r["event_id"] != eid
+        ]
+        data["events"] = [e for e in data["events"] if e["id"] != eid]
 
 
 def get_dashboard_stats() -> dict:
     """Fetch summary counts for the Admin Dashboard."""
-    with db_transaction() as cursor:
-        cursor.execute("SELECT COUNT(*) AS cnt FROM users")
-        total_users = cursor.fetchone()["cnt"]
+    with json_transaction(write=False) as data:
+        status_counts: dict[str, int] = {}
+        for ev in data["events"]:
+            st = ev["status"]
+            status_counts[st] = status_counts.get(st, 0) + 1
 
-        cursor.execute("SELECT COUNT(*) AS cnt FROM organizations")
-        total_orgs = cursor.fetchone()["cnt"]
-
-        cursor.execute("SELECT COUNT(*) AS cnt FROM categories")
-        total_categories = cursor.fetchone()["cnt"]
-
-        cursor.execute(
-            """
-            SELECT status, COUNT(*) AS cnt
-            FROM events
-            GROUP BY status
-            """
-        )
-        status_counts = {row["status"]: row["cnt"] for row in cursor.fetchall()}
-
-        cursor.execute("SELECT COUNT(*) AS cnt FROM event_registrations")
-        total_registrations = cursor.fetchone()["cnt"]
-
-    total_events = sum(status_counts.values())
-    return {
-        "total_users": total_users,
-        "total_organizations": total_orgs,
-        "total_categories": total_categories,
-        "total_events": total_events,
-        "pending_events": status_counts.get("Pending", 0),
-        "approved_events": status_counts.get("Approved", 0),
-        "rejected_events": status_counts.get("Rejected", 0),
-        "cancelled_events": status_counts.get("Cancelled", 0),
-        "completed_events": status_counts.get("Completed", 0),
-        "total_registrations": total_registrations,
-    }
+        return {
+            "total_users": len(data["users"]),
+            "total_organizations": len(data["organizations"]),
+            "total_categories": len(data["categories"]),
+            "total_events": len(data["events"]),
+            "pending_events": status_counts.get("Pending", 0),
+            "approved_events": status_counts.get("Approved", 0),
+            "rejected_events": status_counts.get("Rejected", 0),
+            "cancelled_events": status_counts.get("Cancelled", 0),
+            "completed_events": status_counts.get("Completed", 0),
+            "total_registrations": len(data["event_registrations"]),
+        }

@@ -1,15 +1,18 @@
-"""Event registration service (Admin monitoring & Student participation)."""
+"""Event registration service (Admin monitoring & Student participation - JSON storage)."""
 
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Optional
 
-from src.database.connection import (
+from src.storage.json_store import (
     DuplicateError,
     NotFoundError,
     ValidationError,
-    db_transaction,
+    json_transaction,
+    next_id,
+    now_str,
+    parse_dt,
 )
 from src.utils.validators import (
     validate_positive_int,
@@ -23,38 +26,37 @@ from src.utils.validators import (
 
 def get_event_registration_summary() -> list[dict]:
     """Return quota vs registration breakdown for every event."""
-    with db_transaction() as cursor:
-        cursor.execute(
-            """
-            SELECT
-                e.id AS event_id,
-                e.title,
-                o.name AS organization_name,
-                e.status AS event_status,
-                e.quota,
-                SUM(CASE WHEN er.status = 'Registered' THEN 1 ELSE 0 END) AS registered_count,
-                SUM(CASE WHEN er.status = 'Attended' THEN 1 ELSE 0 END) AS attended_count,
-                SUM(CASE WHEN er.status = 'Cancelled' THEN 1 ELSE 0 END) AS cancelled_count,
-                COUNT(er.id) AS total_records
-            FROM events e
-            INNER JOIN organizations o ON o.id = e.organization_id
-            LEFT JOIN event_registrations er ON er.event_id = e.id
-            GROUP BY e.id, e.title, o.name, e.status, e.quota
-            ORDER BY e.start_date ASC, e.id ASC
-            """
-        )
-        rows = list(cursor.fetchall())
+    with json_transaction(write=False) as data:
+        orgs = {o["id"]: o["name"] for o in data["organizations"]}
+        rows: list[dict] = []
 
-    for row in rows:
-        reg = int(row["registered_count"] or 0)
-        att = int(row["attended_count"] or 0)
-        canc = int(row["cancelled_count"] or 0)
-        active = reg + att
-        row["registered_count"] = reg
-        row["attended_count"] = att
-        row["cancelled_count"] = canc
-        row["active_count"] = active
-        row["remaining_quota"] = max(int(row["quota"]) - active, 0)
+        for ev in sorted(
+            data["events"],
+            key=lambda e: (parse_dt(e["start_date"]) or datetime.max, e["id"]),
+        ):
+            ev_regs = [
+                r for r in data["event_registrations"] if r["event_id"] == ev["id"]
+            ]
+            reg = sum(1 for r in ev_regs if r["status"] == "Registered")
+            att = sum(1 for r in ev_regs if r["status"] == "Attended")
+            canc = sum(1 for r in ev_regs if r["status"] == "Cancelled")
+            active = reg + att
+            quota = int(ev["quota"])
+            rows.append(
+                {
+                    "event_id": ev["id"],
+                    "title": ev["title"],
+                    "organization_name": orgs.get(ev["organization_id"], "-"),
+                    "event_status": ev["status"],
+                    "quota": quota,
+                    "registered_count": reg,
+                    "attended_count": att,
+                    "cancelled_count": canc,
+                    "total_records": len(ev_regs),
+                    "active_count": active,
+                    "remaining_quota": max(quota - active, 0),
+                }
+            )
     return rows
 
 
@@ -63,43 +65,46 @@ def list_registrations(
     status: Optional[str] = None,
 ) -> list[dict]:
     """List student registrations, optionally filtered by event or status."""
-    conditions: list[str] = []
-    params: list = []
+    eid = (
+        validate_positive_int(event_id, "Event ID")
+        if event_id not in (None, "")
+        else None
+    )
+    clean_status = (
+        validate_registration_status(status) if status and status.strip() else None
+    )
 
-    if event_id not in (None, ""):
-        eid = validate_positive_int(event_id, "Event ID")
-        conditions.append("er.event_id = %s")
-        params.append(eid)
+    with json_transaction(write=False) as data:
+        events = {e["id"]: e for e in data["events"]}
+        users = {u["id"]: u for u in data["users"]}
+        results: list[dict] = []
 
-    if status and status.strip():
-        clean_status = validate_registration_status(status)
-        conditions.append("er.status = %s")
-        params.append(clean_status)
+        for r in data["event_registrations"]:
+            if eid is not None and r["event_id"] != eid:
+                continue
+            if clean_status and r["status"] != clean_status:
+                continue
+            ev = events.get(r["event_id"], {})
+            usr = users.get(r["user_id"], {})
+            results.append(
+                {
+                    "id": r["id"],
+                    "event_id": r["event_id"],
+                    "event_title": ev.get("title", "-"),
+                    "user_id": r["user_id"],
+                    "student_name": usr.get("name", "-"),
+                    "student_id": usr.get("student_id"),
+                    "student_email": usr.get("email", "-"),
+                    "registration_date": parse_dt(r.get("registration_date")),
+                    "status": r["status"],
+                }
+            )
 
-    where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-
-    with db_transaction() as cursor:
-        cursor.execute(
-            f"""
-            SELECT
-                er.id,
-                er.event_id,
-                e.title AS event_title,
-                er.user_id,
-                u.name AS student_name,
-                u.student_id,
-                u.email AS student_email,
-                er.registration_date,
-                er.status
-            FROM event_registrations er
-            INNER JOIN events e ON e.id = er.event_id
-            INNER JOIN users u ON u.id = er.user_id
-            {where_clause}
-            ORDER BY er.registration_date DESC, er.id DESC
-            """,
-            tuple(params),
-        )
-        return list(cursor.fetchall())
+    return sorted(
+        results,
+        key=lambda row: (row["registration_date"] or datetime.min, row["id"]),
+        reverse=True,
+    )
 
 
 def update_registration_status(
@@ -110,69 +115,39 @@ def update_registration_status(
     rid = validate_positive_int(registration_id, "Registration ID")
     clean_status = validate_registration_status(new_status)
 
-    with db_transaction() as cursor:
-        cursor.execute(
-            """
-            SELECT
-                er.id,
-                er.event_id,
-                er.status AS current_status,
-                e.quota
-            FROM event_registrations er
-            INNER JOIN events e ON e.id = er.event_id
-            WHERE er.id = %s
-            LIMIT 1
-            """,
-            (rid,),
-        )
-        reg = cursor.fetchone()
+    with json_transaction(write=True) as data:
+        reg = next((r for r in data["event_registrations"] if r["id"] == rid), None)
         if not reg:
             raise NotFoundError(f"Data pendaftaran dengan ID {rid} tidak ditemukan.")
 
-        # If re-activating a cancelled registration, verify quota availability
-        if reg["current_status"] == "Cancelled" and clean_status in (
-            "Registered",
-            "Attended",
-        ):
-            cursor.execute(
-                """
-                SELECT COUNT(*) AS cnt
-                FROM event_registrations
-                WHERE event_id = %s AND status IN ('Registered', 'Attended')
-                """,
-                (reg["event_id"],),
+        ev = next((e for e in data["events"] if e["id"] == reg["event_id"]), None)
+        if not ev:
+            raise NotFoundError("Event not found.")
+
+        if reg["status"] == "Cancelled" and clean_status in ("Registered", "Attended"):
+            active_count = sum(
+                1
+                for r in data["event_registrations"]
+                if r["event_id"] == reg["event_id"]
+                and r["status"] in ("Registered", "Attended")
             )
-            active_count = cursor.fetchone()["cnt"]
-            if active_count >= reg["quota"]:
+            if active_count >= int(ev["quota"]):
                 raise ValidationError(
                     "Tidak dapat mengaktifkan pendaftaran karena kuota event sudah penuh."
                 )
 
-        cursor.execute(
-            "UPDATE event_registrations SET status = %s WHERE id = %s",
-            (clean_status, rid),
-        )
-
-        cursor.execute(
-            """
-            SELECT
-                er.id,
-                er.event_id,
-                e.title AS event_title,
-                er.user_id,
-                u.name AS student_name,
-                u.student_id,
-                er.registration_date,
-                er.status
-            FROM event_registrations er
-            INNER JOIN events e ON e.id = er.event_id
-            INNER JOIN users u ON u.id = er.user_id
-            WHERE er.id = %s
-            LIMIT 1
-            """,
-            (rid,),
-        )
-        return cursor.fetchone()
+        reg["status"] = clean_status
+        usr = next((u for u in data["users"] if u["id"] == reg["user_id"]), {})
+        return {
+            "id": reg["id"],
+            "event_id": reg["event_id"],
+            "event_title": ev["title"],
+            "user_id": reg["user_id"],
+            "student_name": usr.get("name", "-"),
+            "student_id": usr.get("student_id"),
+            "registration_date": parse_dt(reg.get("registration_date")),
+            "status": reg["status"],
+        }
 
 
 # =====================================================================
@@ -182,42 +157,24 @@ def update_registration_status(
 def get_student_event_registration(user_id: int, event_id: int | str) -> Optional[dict]:
     """Return a student's registration record for a specific event, if any."""
     eid = validate_positive_int(event_id, "Event ID")
-    with db_transaction() as cursor:
-        cursor.execute(
-            """
-            SELECT id, user_id, event_id, registration_date, status
-            FROM event_registrations
-            WHERE user_id = %s AND event_id = %s
-            LIMIT 1
-            """,
-            (user_id, eid),
+    with json_transaction(write=False) as data:
+        reg = next(
+            (
+                r
+                for r in data["event_registrations"]
+                if r["user_id"] == user_id and r["event_id"] == eid
+            ),
+            None,
         )
-        return cursor.fetchone()
+        return dict(reg) if reg else None
 
 
 def register_for_event(user_id: int, event_id: int | str) -> dict:
     """Register a student for an Approved event after checking deadline, quota, and duplicates."""
     eid = validate_positive_int(event_id, "Event ID")
 
-    with db_transaction() as cursor:
-        # Lock event row during transaction to keep quota check atomic
-        cursor.execute(
-            """
-            SELECT
-                id,
-                title,
-                status,
-                start_date,
-                registration_deadline,
-                quota
-            FROM events
-            WHERE id = %s
-            LIMIT 1
-            FOR UPDATE
-            """,
-            (eid,),
-        )
-        event = cursor.fetchone()
+    with json_transaction(write=True) as data:
+        event = next((e for e in data["events"] if e["id"] == eid), None)
         if not event:
             raise NotFoundError("Event not found.")
 
@@ -226,79 +183,56 @@ def register_for_event(user_id: int, event_id: int | str) -> dict:
                 "Event ini tidak tersedia untuk pendaftaran (status bukan Approved)."
             )
 
-        deadline = event["registration_deadline"]
-        if isinstance(deadline, datetime) and datetime.now() > deadline:
+        deadline = parse_dt(event.get("registration_deadline"))
+        if deadline and datetime.now() > deadline:
             raise ValidationError(
                 "Batas waktu pendaftaran untuk event ini telah berakhir."
             )
 
-        # Check existing registration for duplicate protection
-        cursor.execute(
-            """
-            SELECT id, status
-            FROM event_registrations
-            WHERE user_id = %s AND event_id = %s
-            LIMIT 1
-            """,
-            (user_id, eid),
+        existing = next(
+            (
+                r
+                for r in data["event_registrations"]
+                if r["user_id"] == user_id and r["event_id"] == eid
+            ),
+            None,
         )
-        existing = cursor.fetchone()
         if existing and existing["status"] in ("Registered", "Attended"):
             raise DuplicateError("You have already registered for this event.")
 
-        # Check remaining quota
-        cursor.execute(
-            """
-            SELECT COUNT(*) AS cnt
-            FROM event_registrations
-            WHERE event_id = %s AND status IN ('Registered', 'Attended')
-            """,
-            (eid,),
+        active_count = sum(
+            1
+            for r in data["event_registrations"]
+            if r["event_id"] == eid and r["status"] in ("Registered", "Attended")
         )
-        active_count = int(cursor.fetchone()["cnt"])
         if active_count >= int(event["quota"]):
             raise ValidationError("Kuota event sudah penuh.")
 
-        # Re-activate previously cancelled registration or insert new one
+        timestamp = now_str()
         if existing and existing["status"] == "Cancelled":
-            cursor.execute(
-                """
-                UPDATE event_registrations
-                SET status = 'Registered', registration_date = CURRENT_TIMESTAMP
-                WHERE id = %s
-                """,
-                (existing["id"],),
-            )
-            reg_id = existing["id"]
+            existing["status"] = "Registered"
+            existing["registration_date"] = timestamp
+            reg_record = existing
         else:
-            cursor.execute(
-                """
-                INSERT INTO event_registrations (user_id, event_id, status)
-                VALUES (%s, %s, 'Registered')
-                """,
-                (user_id, eid),
-            )
-            reg_id = cursor.lastrowid
+            reg_record = {
+                "id": next_id(data, "event_registrations"),
+                "user_id": user_id,
+                "event_id": eid,
+                "registration_date": timestamp,
+                "status": "Registered",
+            }
+            data["event_registrations"].append(reg_record)
 
-        cursor.execute(
-            """
-            SELECT
-                er.id,
-                er.event_id,
-                e.title AS event_title,
-                e.location,
-                e.start_date,
-                er.user_id,
-                er.registration_date,
-                er.status
-            FROM event_registrations er
-            INNER JOIN events e ON e.id = er.event_id
-            WHERE er.id = %s
-            LIMIT 1
-            """,
-            (reg_id,),
-        )
-        return cursor.fetchone()
+        return {
+            "id": reg_record["id"],
+            "event_id": event["id"],
+            "event_title": event["title"],
+            "location": event["location"],
+            "start_date": parse_dt(event["start_date"]),
+            "user_id": user_id,
+            "registration_date": parse_dt(reg_record["registration_date"]),
+            "status": reg_record["status"],
+        }
 
 
 def list_student_registrations(
@@ -306,41 +240,44 @@ def list_student_registrations(
     status: Optional[str] = None,
 ) -> list[dict]:
     """List all events a student has registered for."""
-    conditions = ["er.user_id = %s"]
-    params: list = [user_id]
+    clean_status = (
+        validate_registration_status(status) if status and status.strip() else None
+    )
 
-    if status and status.strip():
-        clean_status = validate_registration_status(status)
-        conditions.append("er.status = %s")
-        params.append(clean_status)
+    with json_transaction(write=False) as data:
+        events = {e["id"]: e for e in data["events"]}
+        orgs = {o["id"]: o["name"] for o in data["organizations"]}
+        cats = {c["id"]: c["name"] for c in data["categories"]}
+        results: list[dict] = []
 
-    where_clause = " AND ".join(conditions)
+        for r in data["event_registrations"]:
+            if r["user_id"] != user_id:
+                continue
+            if clean_status and r["status"] != clean_status:
+                continue
+            ev = events.get(r["event_id"])
+            if not ev:
+                continue
+            results.append(
+                {
+                    "id": r["id"],
+                    "event_id": ev["id"],
+                    "event_title": ev["title"],
+                    "organization_name": orgs.get(ev["organization_id"], "-"),
+                    "category_name": cats.get(ev["category_id"], "-"),
+                    "location": ev["location"],
+                    "start_date": parse_dt(ev["start_date"]),
+                    "end_date": parse_dt(ev["end_date"]),
+                    "event_status": ev["status"],
+                    "registration_date": parse_dt(r.get("registration_date")),
+                    "status": r["status"],
+                }
+            )
 
-    with db_transaction() as cursor:
-        cursor.execute(
-            f"""
-            SELECT
-                er.id,
-                er.event_id,
-                e.title AS event_title,
-                o.name AS organization_name,
-                c.name AS category_name,
-                e.location,
-                e.start_date,
-                e.end_date,
-                e.status AS event_status,
-                er.registration_date,
-                er.status
-            FROM event_registrations er
-            INNER JOIN events e ON e.id = er.event_id
-            INNER JOIN organizations o ON o.id = e.organization_id
-            INNER JOIN categories c ON c.id = e.category_id
-            WHERE {where_clause}
-            ORDER BY e.start_date ASC, er.id DESC
-            """,
-            tuple(params),
-        )
-        return list(cursor.fetchall())
+    return sorted(
+        results,
+        key=lambda row: (row["start_date"] or datetime.max, -row["id"]),
+    )
 
 
 def cancel_student_registration(
@@ -350,29 +287,23 @@ def cancel_student_registration(
     """Cancel a student's own active registration before the event begins."""
     rid = validate_positive_int(registration_id, "Registration ID")
 
-    with db_transaction() as cursor:
-        cursor.execute(
-            """
-            SELECT
-                er.id,
-                er.event_id,
-                er.user_id,
-                er.status,
-                e.title AS event_title,
-                e.start_date,
-                e.status AS event_status
-            FROM event_registrations er
-            INNER JOIN events e ON e.id = er.event_id
-            WHERE er.id = %s AND er.user_id = %s
-            LIMIT 1
-            """,
-            (rid, user_id),
+    with json_transaction(write=True) as data:
+        reg = next(
+            (
+                r
+                for r in data["event_registrations"]
+                if r["id"] == rid and r["user_id"] == user_id
+            ),
+            None,
         )
-        reg = cursor.fetchone()
         if not reg:
             raise NotFoundError(
                 f"Data pendaftaran Anda dengan ID {rid} tidak ditemukan."
             )
+
+        ev = next((e for e in data["events"] if e["id"] == reg["event_id"]), None)
+        if not ev:
+            raise NotFoundError("Event not found.")
 
         if reg["status"] == "Cancelled":
             raise ValidationError("Pendaftaran ini sudah dibatalkan sebelumnya.")
@@ -382,41 +313,37 @@ def cancel_student_registration(
                 "Pendaftaran yang sudah berstatus Attended tidak dapat dibatalkan."
             )
 
-        start_date = reg["start_date"]
-        if isinstance(start_date, datetime) and datetime.now() >= start_date:
+        start_date = parse_dt(ev.get("start_date"))
+        if start_date and datetime.now() >= start_date:
             raise ValidationError(
                 "Pendaftaran tidak dapat dibatalkan karena event sudah dimulai."
             )
 
-        cursor.execute(
-            "UPDATE event_registrations SET status = 'Cancelled' WHERE id = %s",
-            (rid,),
-        )
-
-    reg["status"] = "Cancelled"
-    return reg
+        reg["status"] = "Cancelled"
+        return {
+            "id": reg["id"],
+            "event_id": reg["event_id"],
+            "user_id": reg["user_id"],
+            "status": "Cancelled",
+            "event_title": ev["title"],
+            "start_date": start_date,
+            "event_status": ev["status"],
+        }
 
 
 def get_student_dashboard_stats(user_id: int) -> dict:
     """Fetch quick summary counts for the Student Dashboard."""
-    with db_transaction() as cursor:
-        cursor.execute("SELECT COUNT(*) AS cnt FROM events WHERE status = 'Approved'")
-        available_events = int(cursor.fetchone()["cnt"])
-
-        cursor.execute(
-            """
-            SELECT status, COUNT(*) AS cnt
-            FROM event_registrations
-            WHERE user_id = %s
-            GROUP BY status
-            """,
-            (user_id,),
+    with json_transaction(write=False) as data:
+        available_events = sum(
+            1 for e in data["events"] if e["status"] == "Approved"
         )
-        counts = {row["status"]: int(row["cnt"]) for row in cursor.fetchall()}
+        my_regs = [
+            r for r in data["event_registrations"] if r["user_id"] == user_id
+        ]
 
-    registered = counts.get("Registered", 0)
-    attended = counts.get("Attended", 0)
-    cancelled = counts.get("Cancelled", 0)
+    registered = sum(1 for r in my_regs if r["status"] == "Registered")
+    attended = sum(1 for r in my_regs if r["status"] == "Attended")
+    cancelled = sum(1 for r in my_regs if r["status"] == "Cancelled")
     return {
         "available_events": available_events,
         "registered_count": registered,

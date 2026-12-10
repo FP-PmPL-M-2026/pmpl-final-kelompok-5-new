@@ -1,6 +1,6 @@
 # ITP Event Management System — Panduan Menjalankan Aplikasi (`src/`)
 
-Aplikasi **Command Line Interface (CLI)** berbasis **Python** dan **MySQL** untuk memusatkan pengelolaan serta informasi event kampus di **Institut Teknologi Palangka Raya (ITP)**.
+Aplikasi **Command Line Interface (CLI)** berbasis **Python** dengan penyimpanan lokal **JSON** (`data/itp_data.json`) untuk memusatkan pengelolaan serta informasi event kampus di **Institut Teknologi Palangka Raya (ITP)**.
 
 > **Status Implementasi Saat Ini:** Seluruh role utama (**Guest**, **Student**, dan **Admin**) sudah tersedia dan terintegrasi.
 
@@ -10,9 +10,7 @@ Aplikasi **Command Line Interface (CLI)** berbasis **Python** dan **MySQL** untu
 
 Pastikan di laptop kamu sudah terpasang:
 - **Python 3.10+** *(dikembangkan & diuji pada Python 3.14)*
-- **MySQL 8.x** *(bisa melalui MySQL Server, XAMPP, MAMP, Laragon, atau Homebrew)*
-- **pip** *(package manager Python)*
-- *(Opsional)* **phpMyAdmin** untuk import SQL dan melihat isi database
+- **pip** *(opsional, untuk memasang `bcrypt`)*
 
 ---
 
@@ -20,26 +18,26 @@ Pastikan di laptop kamu sudah terpasang:
 
 ```text
 src/
-├── main.py                  # Entrypoint aplikasi CLI
-├── config.py                # Loader konfigurasi dari file .env
-├── requirements.txt         # Daftar library Python yang dibutuhkan
-├── database/
-│   ├── connection.py        # Koneksi MySQL & transaction management
-│   └── setup.py             # Inisialisasi role & akun Admin awal dari .env
+├── main.py                  # Entrypoint aplikasi CLI & setup Admin awal interaktif
+├── config.py                # Konfigurasi path file penyimpanan JSON (data/itp_data.json)
+├── requirements.txt         # Dependensi Python (bcrypt)
+├── storage/
+│   ├── json_store.py        # Baca/tulis atomik file JSON & transaksi rollback
+│   └── setup.py             # Inisialisasi file JSON & role default (Admin, Student)
 ├── menus/
 │   ├── guest_menu.py        # Antarmuka CLI untuk role Guest
 │   ├── student_menu.py      # Antarmuka CLI untuk role Student
 │   └── admin_menu.py        # Antarmuka CLI untuk role Admin
 ├── services/
-│   ├── auth_service.py      # Login & registrasi akun Student
+│   ├── auth_service.py      # Login, registrasi Student, & setup Admin awal
 │   ├── user_service.py      # CRUD User & Role
 │   ├── organization_service.py  # CRUD Organisasi/UKM/Himpunan
 │   ├── category_service.py  # CRUD Kategori Event
 │   ├── event_service.py     # CRUD Event, Search, Quota, & Verify Event
 │   └── registration_service.py  # Pendaftaran event Student & monitoring Admin
 └── utils/
-    ├── security.py          # Hashing & verifikasi password (bcrypt)
-    ├── validators.py        # Validasi input pengguna
+    ├── security.py          # Hashing & verifikasi password (bcrypt / PBKDF2 fallback)
+    ├── validators.py        # Validasi input fail-fast
     └── ui.py                # Komponen tampilan CLI (tabel, header, prompt)
 ```
 
@@ -69,49 +67,7 @@ python -m venv .venv
 pip install -r src/requirements.txt
 ```
 
-### Langkah 3 — Siapkan Database MySQL
-
-1. Pastikan service **MySQL** sudah berjalan di laptop kamu.
-2. Import file skema database [../database/schema.sql](../database/schema.sql) untuk membuat database `itp`, 6 tabel utama (`roles`, `users`, `organizations`, `categories`, `events`, `event_registrations`), serta seed role `Admin` dan `Student`.
-   - **Via phpMyAdmin:** Buka tab **Import** -> pilih file `database/schema.sql` -> klik **Go / Import**.
-   - **Via MySQL CLI:**
-     ```bash
-     mysql -u root -p < database/schema.sql
-     ```
-
-### Langkah 4 — Konfigurasi File `.env`
-
-Salin file `.env.example` menjadi `.env` di folder root proyek:
-
-**macOS / Linux:**
-```bash
-cp .env.example .env
-```
-
-**Windows (PowerShell):**
-```powershell
-Copy-Item .env.example .env
-```
-
-Lalu buka file `.env` dan isi sesuai konfigurasi MySQL lokal serta akun Admin awal yang kamu inginkan:
-
-```env
-# MySQL Database Configuration
-DB_HOST=127.0.0.1
-DB_PORT=3306
-DB_USER=root
-DB_PASSWORD=password_mysql_kamu
-DB_NAME=itp
-
-# Initial Admin Account (otomatis dibuat jika belum ada Admin di tabel users)
-DEFAULT_ADMIN_NAME=Administrator ITP
-DEFAULT_ADMIN_EMAIL=admin@contoh.com
-DEFAULT_ADMIN_PASSWORD=ganti_password_aman
-```
-
-> **Keamanan:** File `.env` sudah masuk di `.gitignore` sehingga kredensial tidak ikut ter-commit ke Git. Jangan membagikan isi file `.env` ke publik.
-
-### Langkah 5 — Jalankan Aplikasi
+### Langkah 3 — Jalankan Aplikasi
 
 ```bash
 python3 src/main.py
@@ -119,25 +75,27 @@ python3 src/main.py
 
 *(Di Windows yang memakai alias `python`, jalankan: `python src/main.py`)*
 
+- Saat pertama kali dijalankan, sistem otomatis membuat folder & file `data/itp_data.json` beserta role `Admin` dan `Student`.
+- Karena belum ada akun Admin, aplikasi akan langsung menampilkan **Setup Awal** untuk membuat akun Admin pertamamu secara interaktif (tanpa `.env` dan tanpa password hardcoded).
+
 ---
 
 ## 4. Alur Uji Coba Cepat (Quick Walkthrough)
 
-Saat pertama kali dijalankan, aplikasi akan otomatis mengecek koneksi MySQL dan membuat akun **Admin awal** dari `.env` (jika belum ada Admin di database).
-
-1. **Masuk sebagai Admin:**
-   - Pada Main Menu (Guest), pilih **`4. Login`**.
-   - Masukkan `DEFAULT_ADMIN_EMAIL` dan `DEFAULT_ADMIN_PASSWORD` yang kamu tulis di `.env`.
-2. **Buat Data Master di Admin Dashboard:**
+1. **Setup Admin Pertama:**
+   - Saat pertama kali menjalankan `python3 src/main.py`, isi Nama, Email, dan Password untuk akun Admin pertama.
+2. **Masuk sebagai Admin:**
+   - Pada Main Menu (Guest), pilih **`4. Login`** dan masukkan akun Admin yang baru dibuat.
+3. **Buat Data Master di Admin Dashboard:**
    - Pilih **`2. Manage Organizations`** -> tambah minimal 1 organisasi (misal: `HMTI ITP`).
    - Pilih **`3. Manage Event Categories`** -> tambah minimal 1 kategori (misal: `Workshop` / `Seminar`).
-3. **Buat & Verifikasi Event:**
+4. **Buat & Verifikasi Event:**
    - Pilih **`4. Manage Events`** -> **`4. Tambah Event Baru`**.
    - Jika disimpan sebagai `Pending`, masuk ke **`5. Verify Events`** lalu pilih **`1. Approve`** agar event terpublikasi.
-4. **Uji sebagai Guest & Student:**
+5. **Uji sebagai Guest & Student:**
    - Pilih **`0. Logout`** dari Admin Dashboard.
    - Di menu Guest, coba **`1. View Event List`**, **`2. Search / Filter Event`**, **`3. View Event Details & Quota`**, lalu buat akun mahasiswa melalui **`5. Register Account (Student)`**.
-   - Pilih **`4. Login`** memakai akun Student yang baru dibuat untuk masuk ke **Student Dashboard**, lalu coba **Browse Events**, **Register for Event**, dan **My Registrations**.
+   - Pilih **`4. Login`** memakai akun Student tersebut untuk masuk ke **Student Dashboard**, lalu coba **Browse Events**, **Register for Event**, dan **My Registrations**.
 
 ---
 
@@ -155,7 +113,7 @@ Saat pertama kali dijalankan, aplikasi akan otomatis mengecek koneksi MySQL dan 
 - **Browse Events** — Melihat seluruh daftar event `Approved` beserta sisa kuota.
 - **Search / Filter Events** — Mencari event berdasarkan kata kunci, kategori, atau organisasi.
 - **View Event Details & Quota** — Melihat detail lengkap event, sisa kuota, dan status pendaftaran pribadi.
-- **Register for Event** — Mendaftar sebagai peserta event (otomatis memvalidasi status `Approved`, batas waktu pendaftaran, ketersediaan kuota, serta mencegah pendaftaran duplikat).
+- **Register for Event** — Mendaftar sebagai peserta event (memvalidasi status `Approved`, batas waktu pendaftaran, ketersediaan kuota, serta mencegah pendaftaran duplikat).
 - **My Registrations** — Melihat daftar event yang diikuti dan membatalkan pendaftaran (`Cancel`) sebelum event dimulai.
 - **Logout** — Mengakhiri sesi dan kembali ke Main Menu.
 
@@ -172,7 +130,7 @@ Saat pertama kali dijalankan, aplikasi akan otomatis mengecek koneksi MySQL dan 
 
 ## 6. Menjalankan Unit Test
 
-Untuk menjalankan pengujian otomatis (tidak memerlukan koneksi MySQL aktif dan tidak mengubah data asli):
+Untuk menjalankan pengujian otomatis (menggunakan file JSON sementara sehingga tidak mengubah data aslimu):
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -184,7 +142,6 @@ python3 -m unittest discover -s tests -v
 
 | Masalah | Solusi |
 |---|---|
-| `Driver MySQL (pymysql) belum terpasang` | Jalankan `pip install -r src/requirements.txt` (pastikan virtual environment aktif jika memakainya). |
-| `Gagal terhubung ke MySQL` | Pastikan service MySQL berjalan dan `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, serta `DB_NAME` di `.env` sudah benar. |
-| `Unknown database 'itp'` atau tabel belum ada | Import ulang file `database/schema.sql` melalui phpMyAdmin atau MySQL CLI. |
-| `Belum ada akun Admin di database` | Isi `DEFAULT_ADMIN_NAME`, `DEFAULT_ADMIN_EMAIL`, dan `DEFAULT_ADMIN_PASSWORD` di `.env`, lalu jalankan ulang `python3 src/main.py`. |
+| `File JSON rusak atau tidak valid` | Periksa format JSON pada `data/itp_data.json`, atau hapus file tersebut agar dibuat ulang otomatis saat menjalankan `python3 src/main.py`. |
+| Ingin reset seluruh data dari awal | Hapus file `data/itp_data.json` lalu jalankan ulang `python3 src/main.py`. |
+| `ModuleNotFoundError: No module named 'bcrypt'` | Jalankan `pip install -r src/requirements.txt` (opsional — jika belum terpasang, aplikasi tetap bisa hashing dengan fallback PBKDF2-SHA256 bawaan Python). |

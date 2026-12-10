@@ -1,15 +1,18 @@
-"""Organization management service (UKM, organisasi, himpunan)."""
+"""Organization management service (JSON storage)."""
 
 from __future__ import annotations
 
 from typing import Optional
 
-from src.database.connection import (
+from src.storage.json_store import (
     NotFoundError,
     ValidationError,
-    db_transaction,
+    json_transaction,
+    next_id,
+    now_str,
 )
 from src.utils.validators import (
+    MAX_UNSIGNED_INT,
     validate_email,
     validate_phone,
     validate_positive_int,
@@ -19,54 +22,25 @@ from src.utils.validators import (
 
 def list_organizations(keyword: Optional[str] = None) -> list[dict]:
     """List all organizations, optionally filtered by keyword."""
-    params: list = []
-    where_clause = ""
-    if keyword and keyword.strip():
-        like = f"%{keyword.strip()}%"
-        where_clause = "WHERE name LIKE %s OR COALESCE(description, '') LIKE %s"
-        params = [like, like]
+    with json_transaction(write=False) as data:
+        orgs = list(data["organizations"])
 
-    with db_transaction() as cursor:
-        cursor.execute(
-            f"""
-            SELECT
-                id,
-                name,
-                description,
-                contact_email,
-                contact_phone,
-                created_at,
-                updated_at
-            FROM organizations
-            {where_clause}
-            ORDER BY id ASC
-            """,
-            tuple(params),
-        )
-        return list(cursor.fetchall())
+    if keyword and keyword.strip():
+        kw = keyword.strip().lower()
+        orgs = [
+            o
+            for o in orgs
+            if kw in o["name"].lower() or kw in (o.get("description") or "").lower()
+        ]
+
+    return sorted(orgs, key=lambda o: o["id"])
 
 
 def get_organization_by_id(org_id: int | str) -> dict:
     """Retrieve a single organization by ID."""
-    oid = validate_positive_int(org_id, "Organization ID")
-    with db_transaction() as cursor:
-        cursor.execute(
-            """
-            SELECT
-                id,
-                name,
-                description,
-                contact_email,
-                contact_phone,
-                created_at,
-                updated_at
-            FROM organizations
-            WHERE id = %s
-            LIMIT 1
-            """,
-            (oid,),
-        )
-        org = cursor.fetchone()
+    oid = validate_positive_int(org_id, "Organization ID", max_value=MAX_UNSIGNED_INT)
+    with json_transaction(write=False) as data:
+        org = next((o for o in data["organizations"] if o["id"] == oid), None)
     if not org:
         raise NotFoundError(f"Organisasi dengan ID {oid} tidak ditemukan.")
     return org
@@ -85,18 +59,20 @@ def create_organization(
     )
     clean_email = validate_email(contact_email or "", required=False)
     clean_phone = validate_phone(contact_phone, required=False)
+    timestamp = now_str()
 
-    with db_transaction() as cursor:
-        cursor.execute(
-            """
-            INSERT INTO organizations (name, description, contact_email, contact_phone)
-            VALUES (%s, %s, %s, %s)
-            """,
-            (clean_name, clean_desc, clean_email, clean_phone),
-        )
-        new_id = cursor.lastrowid
-
-    return get_organization_by_id(new_id)
+    with json_transaction(write=True) as data:
+        record = {
+            "id": next_id(data, "organizations"),
+            "name": clean_name,
+            "description": clean_desc,
+            "contact_email": clean_email,
+            "contact_phone": clean_phone,
+            "created_at": timestamp,
+            "updated_at": timestamp,
+        }
+        data["organizations"].append(record)
+        return record
 
 
 def update_organization(
@@ -107,7 +83,7 @@ def update_organization(
     contact_phone: Optional[str] = None,
 ) -> dict:
     """Update an existing organization."""
-    oid = validate_positive_int(org_id, "Organization ID")
+    oid = validate_positive_int(org_id, "Organization ID", max_value=MAX_UNSIGNED_INT)
     clean_name = validate_text(name, "Nama organisasi", min_len=2, max_len=150)
     clean_desc = validate_text(
         description or "", "Deskripsi", max_len=2000, required=False
@@ -115,38 +91,30 @@ def update_organization(
     clean_email = validate_email(contact_email or "", required=False)
     clean_phone = validate_phone(contact_phone, required=False)
 
-    with db_transaction() as cursor:
-        cursor.execute("SELECT id FROM organizations WHERE id = %s LIMIT 1", (oid,))
-        if not cursor.fetchone():
+    with json_transaction(write=True) as data:
+        org = next((o for o in data["organizations"] if o["id"] == oid), None)
+        if not org:
             raise NotFoundError(f"Organisasi dengan ID {oid} tidak ditemukan.")
 
-        cursor.execute(
-            """
-            UPDATE organizations
-            SET name = %s, description = %s, contact_email = %s, contact_phone = %s
-            WHERE id = %s
-            """,
-            (clean_name, clean_desc, clean_email, clean_phone, oid),
-        )
-
-    return get_organization_by_id(oid)
+        org["name"] = clean_name
+        org["description"] = clean_desc
+        org["contact_email"] = clean_email
+        org["contact_phone"] = clean_phone
+        org["updated_at"] = now_str()
+        return org
 
 
 def delete_organization(org_id: int | str) -> None:
     """Delete an organization if no events depend on it."""
-    oid = validate_positive_int(org_id, "Organization ID")
-    with db_transaction() as cursor:
-        cursor.execute("SELECT id FROM organizations WHERE id = %s LIMIT 1", (oid,))
-        if not cursor.fetchone():
+    oid = validate_positive_int(org_id, "Organization ID", max_value=MAX_UNSIGNED_INT)
+    with json_transaction(write=True) as data:
+        org = next((o for o in data["organizations"] if o["id"] == oid), None)
+        if not org:
             raise NotFoundError(f"Organisasi dengan ID {oid} tidak ditemukan.")
 
-        cursor.execute(
-            "SELECT COUNT(*) AS cnt FROM events WHERE organization_id = %s",
-            (oid,),
-        )
-        if cursor.fetchone()["cnt"] > 0:
+        if any(e["organization_id"] == oid for e in data["events"]):
             raise ValidationError(
                 "Organisasi tidak dapat dihapus karena masih digunakan oleh event."
             )
 
-        cursor.execute("DELETE FROM organizations WHERE id = %s", (oid,))
+        data["organizations"] = [o for o in data["organizations"] if o["id"] != oid]

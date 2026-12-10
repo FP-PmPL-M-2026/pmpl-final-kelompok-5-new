@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from src.database.connection import (
-    DatabaseError,
+from src.storage.json_store import (
     DuplicateError,
     NotFoundError,
+    StorageError,
     ValidationError,
 )
 from src.menus.admin_menu import run_admin_dashboard
@@ -118,7 +118,7 @@ def _prompt_optional_event_detail(events: list[dict]) -> None:
         print_info(
             "Untuk mendaftar ke event ini, silakan Login atau Register sebagai Student."
         )
-    except (ValidationError, NotFoundError, DatabaseError) as exc:
+    except (ValidationError, NotFoundError, StorageError) as exc:
         print_error(str(exc))
     pause()
 
@@ -129,7 +129,7 @@ def _handle_view_events() -> None:
         events = event_service.list_events(only_approved=True)
         _render_guest_events_table(events)
         _prompt_optional_event_detail(events)
-    except (ValidationError, DatabaseError) as exc:
+    except (ValidationError, StorageError) as exc:
         print_error(str(exc))
         pause()
 
@@ -190,7 +190,7 @@ def _handle_search_events() -> None:
 
         _render_guest_events_table(events)
         _prompt_optional_event_detail(events)
-    except (ValidationError, NotFoundError, DatabaseError) as exc:
+    except (ValidationError, NotFoundError, StorageError) as exc:
         print_error(str(exc))
         pause()
 
@@ -208,7 +208,7 @@ def _handle_event_detail() -> None:
         print_info(
             "Ingin mendaftar? Silakan buat akun melalui menu Register terlebih dahulu."
         )
-    except (ValidationError, NotFoundError, DatabaseError) as exc:
+    except (ValidationError, NotFoundError, StorageError) as exc:
         print_error(str(exc))
     pause()
 
@@ -230,7 +230,7 @@ def _handle_login() -> None:
 
     try:
         user = auth_service.authenticate(email, password)
-    except (ValidationError, DatabaseError) as exc:
+    except (ValidationError, StorageError) as exc:
         print_error(str(exc))
         pause()
         return
@@ -278,7 +278,7 @@ def _handle_register() -> None:
             f"Registrasi berhasil! Akun '{created['name']}' ({created['email']}) "
             f"telah terdaftar sebagai {created['role_name']}."
         )
-    except (ValidationError, DuplicateError, DatabaseError) as exc:
+    except (ValidationError, DuplicateError, StorageError) as exc:
         print_error(str(exc))
     pause()
 

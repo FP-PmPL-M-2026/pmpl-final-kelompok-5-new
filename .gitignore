@@ -6,8 +6,8 @@ __pycache__/
 .venv/
 venv/
 
-# Environment variables
-.env
+# Local JSON data file (auto-created on first run)
+data/
 
 # OS
 .DS_Store
