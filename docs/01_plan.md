@@ -3,6 +3,11 @@
 ## Application Name
 **ITP Event Management System**
 
+## Storage Architecture
+**Local JSON File Storage (`data/itp_data.json`)**
+
+Aplikasi menggunakan penyimpanan data lokal berbasis file **JSON** tanpa server database eksternal dan tanpa file konfigurasi `.env`, sehingga lebih ringan, portabel, dan langsung siap dijalankan di laptop mana pun.
+
 ## SDLC Methodology
 **Waterfall Model**
 
@@ -31,8 +36,8 @@ Tahapan Waterfall:
 | Day 2 (Sabtu 5 Desember 2026) (finish) | Use Case,ERD & Flowchart | usecase.md,erd.md,flowchart.md & use_case.jpg,erd.png,flowchart.png |
 | Day 2 (Sabtu 5 Desember 2026) (finish) | Setup Table Testing | 05_testing.md |
 | Day 3 (Minggu 6 Desember 2026) (finish) | Design | 04_design.md |
-| Day 4 (Senin 7 Desember 2026) (finish)  | Code (Part 1) & Testting  | Root Src & 05_testing.md |
-| Day 5 (Selasa 8 Desember 2026) (finish) | Code (Part 2) & Testting | Root Src & 05_testing.md |
+| Day 4 (Senin 7 Desember 2026) (finish)  | Code (Part 1) & Testing  | Root Src & 05_testing.md |
+| Day 5 (Selasa 8 Desember 2026) (finish) | Code (Part 2) & Testing | Root Src & 05_testing.md |
 | Day 6 (Rabu 9 Desember 2026) (finish) | Make A Slides | slides.pdf (Still Development) |
-| Day 7 (Kamis 10 Desember 2026) (plan) | Make A Slides | slides.pdf |
-
+| Day 7 (Kamis 10 Desember 2026) (finish) | Migrasi Penyimpanan ke JSON & Update Dokumentasi | Root Src (`src/storage/`), 01_plan.md, 02_requirement.md, src/README.md |
+| Day 7 (Kamis 10 Desember 2026) (plan) | Finalisasi Slides | slides.pdf |

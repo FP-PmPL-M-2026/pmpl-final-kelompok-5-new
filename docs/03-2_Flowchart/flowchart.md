@@ -2,7 +2,7 @@
 
 ## 1. Pendahuluan
 
-ITP Event Management System merupakan aplikasi berbasis Command Line Interface (CLI) yang dikembangkan menggunakan Python dan MySQL. Sistem ini bertujuan untuk memusatkan informasi kegiatan kampus serta mempermudah pengelolaan dan pendaftaran kegiatan oleh mahasiswa Institut Teknologi Palangka Raya.
+ITP Event Management System merupakan aplikasi berbasis Command Line Interface (CLI) yang dikembangkan menggunakan Python dan penyimpanan lokal berbasis file JSON. Sistem ini bertujuan untuk memusatkan informasi kegiatan kampus serta mempermudah pengelolaan dan pendaftaran kegiatan oleh mahasiswa Institut Teknologi Palangka Raya.
 
 ## 2. Gambaran Alur Sistem
 
@@ -22,7 +22,7 @@ Student merupakan pengguna yang telah berhasil melakukan login sebagai mahasiswa
 
 Student dapat mengakses daftar kegiatan, mencari kegiatan, melihat detail kegiatan, serta melakukan pendaftaran kegiatan yang tersedia.
 
-Sebelum pendaftaran diproses, sistem akan memeriksa ketersediaan kuota dan memastikan mahasiswa belum pernah terdaftar pada kegiatan yang sama. Apabila seluruh persyaratan terpenuhi, data pendaftaran akan disimpan ke dalam database.
+Sebelum pendaftaran diproses, sistem akan memeriksa ketersediaan kuota dan memastikan mahasiswa belum pernah terdaftar pada kegiatan yang sama. Apabila seluruh persyaratan terpenuhi, data pendaftaran akan disimpan ke dalam file JSON (`data/itp_data.json`).
 
 Student juga dapat mengakses fitur logout untuk mengakhiri sesi penggunaan aplikasi.
 
@@ -36,7 +36,7 @@ Selain itu, Admin dapat memantau data pendaftaran mahasiswa pada setiap kegiatan
 
 ## 6. Proses Pengelolaan Data
 
-Setiap aktivitas yang melibatkan perubahan atau pengambilan data akan terhubung dengan database MySQL. Python berperan sebagai penghubung antara pengguna melalui CLI dengan database.
+Setiap aktivitas yang melibatkan perubahan atau pengambilan data akan dikelola melalui file penyimpanan JSON lokal (`data/itp_data.json`) menggunakan mekanisme penulisan atomik. Python berperan langsung sebagai pengelola logika bisnis dan penyimpanan data melalui CLI.
 
 Data pengguna, organisasi, kategori, kegiatan, serta pendaftaran akan disimpan dan dikelola secara terstruktur agar informasi dapat diakses sesuai dengan hak akses masing-masing pengguna.
 
