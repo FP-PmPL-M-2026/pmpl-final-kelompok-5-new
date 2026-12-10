@@ -40,4 +40,4 @@ Tahapan Waterfall:
 | Day 5 (Selasa 8 Desember 2026) (finish) | Code (Part 2) & Testing | Root Src & 05_testing.md |
 | Day 6 (Rabu 9 Desember 2026) (finish) | Make A Slides | slides.pdf (Still Development) |
 | Day 7 (Kamis 10 Desember 2026) (finish) | Migrasi Penyimpanan ke JSON & Update Dokumentasi | Root Src (`src/storage/`), 01_plan.md, 02_requirement.md, src/README.md |
-| Day 7 (Kamis 10 Desember 2026) (plan) | Finalisasi Slides | slides.pdf |
+| Day 7 (Kamis 10 Desember 2026) (finish) | Finalisasi Slides | slides.pdf |
