@@ -107,11 +107,20 @@ class TestValidators(unittest.TestCase):
 
 
 class TestJsonStorageAndTransactions(JsonStorageTestCase):
-    def test_initial_roles_seeded_and_no_admin_initially(self):
+    def test_initial_roles_and_default_admin_auto_seeded(self):
         roles = user_service.list_roles()
         role_names = {r["name"] for r in roles}
         self.assertEqual(role_names, {"Admin", "Student"})
-        self.assertEqual(user_service.list_users(), [])
+
+        users = user_service.list_users()
+        self.assertEqual(len(users), 1)
+        self.assertEqual(users[0]["role_name"], "Admin")
+        self.assertEqual(users[0]["email"], "admin@itp.ac.id")
+
+        # Running ensure_initial_data again should not create duplicate admin
+        second = ensure_initial_data()
+        self.assertFalse(second["created_admin"])
+        self.assertEqual(len(user_service.list_users()), 1)
 
     def test_transaction_rollback_on_error(self):
         with self.assertRaises(ValidationError):
@@ -131,15 +140,10 @@ class TestJsonStorageAndTransactions(JsonStorageTestCase):
 class TestAuthAndAdminEndToEnd(JsonStorageTestCase):
     def setUp(self):
         super().setUp()
-        self.admin = auth_service.create_initial_admin(
-            name="Admin ITP",
-            email="admin@itp.ac.id",
-            password="password123",
-            confirm_password="password123",
-        )
+        self.admin = auth_service.authenticate("admin@itp.ac.id", "admin123")
 
     def test_authenticate_and_register_student(self):
-        logged_in = auth_service.authenticate("admin@itp.ac.id", "password123")
+        logged_in = auth_service.authenticate("admin@itp.ac.id", "admin123")
         self.assertEqual(logged_in["role_name"], "Admin")
         self.assertNotIn("password", logged_in)
 
@@ -232,9 +236,7 @@ class TestAuthAndAdminEndToEnd(JsonStorageTestCase):
 class TestStudentEndToEnd(JsonStorageTestCase):
     def setUp(self):
         super().setUp()
-        self.admin = auth_service.create_initial_admin(
-            "Admin ITP", "admin@itp.ac.id", "admin123", "admin123"
-        )
+        self.admin = auth_service.authenticate("admin@itp.ac.id", "admin123")
         self.student1 = auth_service.register_student(
             "Joshua Lionel", "joshua@itp.ac.id", "2601001", "student123", "student123"
         )
@@ -363,9 +365,7 @@ class TestCLIFailFastAndUI(JsonStorageTestCase):
             self.assertEqual(mock_dashboard.call_args[0][0]["role_name"], "Student")
 
     def test_create_event_stops_immediately_on_non_numeric_org_id(self):
-        admin = auth_service.create_initial_admin(
-            "Admin ITP", "admin@itp.ac.id", "admin123", "admin123"
-        )
+        admin = auth_service.authenticate("admin@itp.ac.id", "admin123")
         organization_service.create_organization("HMTI")
         category_service.create_category("Workshop")
         with patch("builtins.input", side_effect=["bukan_angka"]) as mock_input:
@@ -376,9 +376,7 @@ class TestCLIFailFastAndUI(JsonStorageTestCase):
             self.assertEqual(mock_input.call_count, 1)
 
     def test_student_cancel_stops_before_confirmation_on_invalid_reg_id(self):
-        admin = auth_service.create_initial_admin(
-            "Admin ITP", "admin@itp.ac.id", "admin123", "admin123"
-        )
+        admin = auth_service.authenticate("admin@itp.ac.id", "admin123")
         student = auth_service.register_student(
             "Joshua", "joshua@itp.ac.id", "2601001", "student123", "student123"
         )

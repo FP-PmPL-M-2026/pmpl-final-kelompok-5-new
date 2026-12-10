@@ -18,12 +18,12 @@ Pastikan di laptop kamu sudah terpasang:
 
 ```text
 src/
-├── main.py                  # Entrypoint aplikasi CLI & setup Admin awal interaktif
+├── main.py                  # Entrypoint aplikasi CLI (auto-seed Admin awal)
 ├── config.py                # Konfigurasi path file penyimpanan JSON (data/itp_data.json)
 ├── requirements.txt         # Dependensi Python (bcrypt)
 ├── storage/
 │   ├── json_store.py        # Baca/tulis atomik file JSON & transaksi rollback
-│   └── setup.py             # Inisialisasi file JSON & role default (Admin, Student)
+│   └── setup.py             # Auto-seed file JSON, role default, & 1 akun Admin awal
 ├── menus/
 │   ├── guest_menu.py        # Antarmuka CLI untuk role Guest
 │   ├── student_menu.py      # Antarmuka CLI untuk role Student
@@ -75,24 +75,24 @@ python3 src/main.py
 
 *(Di Windows yang memakai alias `python`, jalankan: `python src/main.py`)*
 
-- Saat pertama kali dijalankan, sistem otomatis membuat folder & file `data/itp_data.json` beserta role `Admin` dan `Student`.
-- Karena belum ada akun Admin, aplikasi akan langsung menampilkan **Setup Awal** untuk membuat akun Admin pertamamu secara interaktif (tanpa `.env` dan tanpa password hardcoded).
+- Saat pertama kali dijalankan, sistem otomatis membuat folder & file `data/itp_data.json` lengkap dengan role (`Admin`, `Student`) dan **1 akun Admin awal**:
+  - **Email:** `admin@itp.ac.id`
+  - **Password:** `admin123`
+- *(Opsional)* Kamu juga bisa menjalankan seed mini secara terpisah kapan saja dengan `python3 src/seed.py`.
 
 ---
 
 ## 4. Alur Uji Coba Cepat (Quick Walkthrough)
 
-1. **Setup Admin Pertama:**
-   - Saat pertama kali menjalankan `python3 src/main.py`, isi Nama, Email, dan Password untuk akun Admin pertama.
-2. **Masuk sebagai Admin:**
-   - Pada Main Menu (Guest), pilih **`4. Login`** dan masukkan akun Admin yang baru dibuat.
-3. **Buat Data Master di Admin Dashboard:**
+1. **Masuk sebagai Admin:**
+   - Pada Main Menu (Guest), pilih **`4. Login`**, lalu masuk menggunakan akun Admin otomatis (`admin@itp.ac.id` / `admin123`).
+2. **Buat Data Master di Admin Dashboard:**
    - Pilih **`2. Manage Organizations`** -> tambah minimal 1 organisasi (misal: `HMTI ITP`).
    - Pilih **`3. Manage Event Categories`** -> tambah minimal 1 kategori (misal: `Workshop` / `Seminar`).
-4. **Buat & Verifikasi Event:**
+3. **Buat & Verifikasi Event:**
    - Pilih **`4. Manage Events`** -> **`4. Tambah Event Baru`**.
    - Jika disimpan sebagai `Pending`, masuk ke **`5. Verify Events`** lalu pilih **`1. Approve`** agar event terpublikasi.
-5. **Uji sebagai Guest & Student:**
+4. **Uji sebagai Guest & Student:**
    - Pilih **`0. Logout`** dari Admin Dashboard.
    - Di menu Guest, coba **`1. View Event List`**, **`2. Search / Filter Event`**, **`3. View Event Details & Quota`**, lalu buat akun mahasiswa melalui **`5. Register Account (Student)`**.
    - Pilih **`4. Login`** memakai akun Student tersebut untuk masuk ke **Student Dashboard**, lalu coba **Browse Events**, **Register for Event**, dan **My Registrations**.
